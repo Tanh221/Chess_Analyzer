@@ -23,6 +23,7 @@ export function useBoardSandbox() {
   const evaluating = ref<boolean>(false);
   const moveListRef = ref<HTMLElement | null>(null);
   let isSyncingBoard = false;
+  const fenCache = new Map<string, any>();
 
   const boardConfig = ref<any>({
     fen: START_FEN,
@@ -104,6 +105,16 @@ export function useBoardSandbox() {
     }
   };
 
+  const applyEvalData = (fen: string, moveIndex: number | null, data: any) => {
+    if (currentFen.value === fen) {
+      evalData.value = data;
+      drawBestMoveArrow(data?.best_move);
+    }
+    if (moveIndex !== null && moves.value[moveIndex]) {
+      moves.value[moveIndex].evalData = data;
+    }
+  };
+
   const evaluatePosition = async (fen: string, moveIndex: number | null) => {
     if (isGameOver.value) {
       evalData.value = null;
@@ -111,16 +122,16 @@ export function useBoardSandbox() {
       return;
     }
 
+    if (fenCache.has(fen)) {
+      applyEvalData(fen, moveIndex, fenCache.get(fen));
+      return;
+    }
+
     evaluating.value = true;
     try {
       const res = await api.post('/api/evaluate-fen', { fen });
-      if (currentFen.value === fen) {
-        evalData.value = res.data;
-        drawBestMoveArrow(res.data?.best_move);
-      }
-      if (moveIndex !== null && moves.value[moveIndex]) {
-        moves.value[moveIndex].evalData = res.data;
-      }
+      fenCache.set(fen, res.data);
+      applyEvalData(fen, moveIndex, res.data);
     } catch (err) {
       console.error('Lỗi đánh giá FEN:', err);
     } finally {
@@ -140,10 +151,12 @@ export function useBoardSandbox() {
     const san = moveInfo?.san;
     if (!newFen || !san) return;
 
+    const cached = fenCache.get(newFen) ?? null;
+
     moves.value.push({
       san,
       fen: newFen,
-      evalData: null,
+      evalData: cached,
     });
     currentFen.value = newFen;
     boardConfig.value.fen = newFen;
@@ -195,9 +208,13 @@ export function useBoardSandbox() {
     });
     isSyncingBoard = false;
 
-    if (lastRecord?.evalData) {
-      evalData.value = lastRecord.evalData;
-      drawBestMoveArrow(lastRecord.evalData.best_move);
+    const cachedEval = lastRecord?.evalData ?? fenCache.get(targetFen);
+    if (cachedEval) {
+      if (lastRecord && !lastRecord.evalData) {
+        lastRecord.evalData = cachedEval;
+      }
+      evalData.value = cachedEval;
+      drawBestMoveArrow(cachedEval.best_move);
     } else {
       drawBestMoveArrow(undefined);
       evaluatePosition(targetFen, moves.value.length > 0 ? moves.value.length - 1 : null);
@@ -237,8 +254,9 @@ export function useBoardSandbox() {
     if (c.isDraw()) return 50;
 
     if (!evalData.value) return 50;
-    if (evalData.value.mate !== null && evalData.value.mate !== undefined) {
-      return evalData.value.mate > 0 ? 100 : 0;
+    const mateVal = evalData.value.mate_in ?? evalData.value.mate;
+    if (mateVal !== null && mateVal !== undefined) {
+      return mateVal > 0 ? 100 : 0;
     }
     const cp = Number(evalData.value.eval_cp ?? 0);
     const pct = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
@@ -251,8 +269,9 @@ export function useBoardSandbox() {
     if (c.isDraw()) return '1/2-1/2';
 
     if (!evalData.value) return '0.0';
-    if (evalData.value.mate !== null && evalData.value.mate !== undefined) {
-      return `M${Math.abs(evalData.value.mate)}`;
+    const mateVal = evalData.value.mate_in ?? evalData.value.mate;
+    if (mateVal !== null && mateVal !== undefined) {
+      return `M${Math.abs(mateVal)}`;
     }
     const score = Number(evalData.value.eval_cp ?? 0) / 100;
     return score > 0 ? `+${score.toFixed(2)}` : score.toFixed(2);

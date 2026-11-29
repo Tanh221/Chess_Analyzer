@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from 'chart.js';
 import api from '@/api/axios';
+import { setAuthState } from '@/router';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip);
 
@@ -39,8 +40,9 @@ export function useGameAnalysis() {
   const evalChartRef = ref<any>(null);
 
   let playTimer: number | null = null;
-  let eventSource: EventSource | null = null;
+  let pollTimer: number | null = null;
   let boardApi: BoardApi | null = null;
+  const fenCache = new Map<string, any>();
 
   const onBoardCreated = (apiInstance: BoardApi) => {
     boardApi = apiInstance;
@@ -275,6 +277,32 @@ export function useGameAnalysis() {
     return c.fen();
   };
 
+  const applyEvalToExploreBoard = (fen: string, currentIdx: number, evalRes: any) => {
+    if (exploreFen.value === fen) {
+      const targetMove = exploreMoves.value[currentIdx];
+      if (targetMove) {
+        targetMove.evalData = evalRes;
+      }
+      exploreEval.value = evalRes;
+
+      if (evalRes?.best_move && evalRes.best_move.length >= 4) {
+        boardApi?.setConfig({
+          drawable: {
+            enabled: true,
+            visible: true,
+            shapes: [
+              {
+                orig: evalRes.best_move.slice(0, 2) as any,
+                dest: evalRes.best_move.slice(2, 4) as any,
+                brush: 'green',
+              },
+            ],
+          },
+        });
+      }
+    }
+  };
+
   const onBoardMove = async (moveEvent: any) => {
     if (!moveEvent?.from || !moveEvent?.to) return;
 
@@ -304,12 +332,14 @@ export function useGameAnalysis() {
     const nextPly = exploreBasePly.value + exploreMoves.value.length + 1;
     const uci = `${moveEvent.from}${moveEvent.to}${moveEvent.promotion || ''}`;
 
+    const cachedEval = fenCache.get(newFen) ?? null;
+
     const newItem: ExploreMoveItem = {
       ply: nextPly,
       san: moveObj.san,
       uci,
       fen: newFen,
-      evalData: null,
+      evalData: cachedEval,
     };
     exploreMoves.value.push(newItem);
     const currentIdx = exploreMoves.value.length - 1;
@@ -318,30 +348,16 @@ export function useGameAnalysis() {
 
     updateBoardDraggable(newFen);
 
+    if (cachedEval) {
+      applyEvalToExploreBoard(newFen, currentIdx, cachedEval);
+      return;
+    }
+
     evaluatingFen.value = true;
     try {
       const res = await api.post('/api/evaluate-fen', { fen: newFen });
-      const targetMove = exploreMoves.value[currentIdx];
-      if (targetMove) {
-        targetMove.evalData = res.data;
-      }
-      exploreEval.value = res.data;
-
-      if (res.data.best_move && res.data.best_move.length >= 4) {
-        boardApi?.setConfig({
-          drawable: {
-            enabled: true,
-            visible: true,
-            shapes: [
-              {
-                orig: res.data.best_move.slice(0, 2) as any,
-                dest: res.data.best_move.slice(2, 4) as any,
-                brush: 'green',
-              },
-            ],
-          },
-        });
-      }
+      fenCache.set(newFen, res.data);
+      applyEvalToExploreBoard(newFen, currentIdx, res.data);
     } catch (err) {
       console.error('Lỗi evaluate-fen:', err);
     } finally {
@@ -624,31 +640,40 @@ export function useGameAnalysis() {
     evalChartRef.value?.chart?.update('none');
   });
 
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
   const fetchAnalysis = async (id: string) => {
+    stopPolling();
     const res = await api.get(`/api/analyses/${id}`);
     analysis.value = res.data;
 
     if (['queued', 'running'].includes(res.data.status)) {
-      startSse(id);
+      startPolling(id);
     } else {
       goToPly(0);
     }
   };
 
-  const startSse = (id: string) => {
-    const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
-    eventSource = new EventSource(`${baseUrl}/api/analyses/${id}/events`, { withCredentials: true });
-    eventSource.onmessage = async (event) => {
-      const data = JSON.parse(event.data);
-      if (analysis.value) {
-        analysis.value.status = data.status;
-        analysis.value.progress = data.progress;
+  const startPolling = (id: string) => {
+    stopPolling();
+    pollTimer = window.setInterval(async () => {
+      try {
+        const res = await api.get(`/api/analyses/${id}`);
+        analysis.value = res.data;
+
+        if (res.data.status === 'done' || res.data.status === 'failed') {
+          stopPolling();
+          goToPly(0);
+        }
+      } catch (err) {
+        console.error('Lỗi cập nhật tiến độ phân tích:', err);
       }
-      if (data.status === 'done' || data.status === 'failed') {
-        eventSource?.close();
-        await fetchAnalysis(id);
-      }
-    };
+    }, 2500);
   };
 
   const handleKeydown = (e: KeyboardEvent) => {
@@ -657,8 +682,13 @@ export function useGameAnalysis() {
   };
 
   const handleLogout = async () => {
-    await api.post('/api/auth/logout');
-    router.push('/login');
+    stopPolling();
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      setAuthState(false);
+      router.push('/login');
+    }
   };
 
   onMounted(async () => {
@@ -670,7 +700,7 @@ export function useGameAnalysis() {
 
   onUnmounted(() => {
     window.removeEventListener('keydown', handleKeydown);
-    eventSource?.close();
+    stopPolling();
     if (playTimer) clearInterval(playTimer);
   });
 
