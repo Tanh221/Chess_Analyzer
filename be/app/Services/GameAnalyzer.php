@@ -232,7 +232,7 @@ class GameAnalyzer
             'finished_at' => now(),
         ]);
     }
-    public function evaluateSingleFen(string $fen, int $nodeLimit = 100000): array
+    public function evaluateSingleFen(string $fen, int $nodeLimit = 20000): array
     {
         $engine = new StockfishEngine();
         $engine->newGame();
