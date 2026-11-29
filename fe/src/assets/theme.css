@@ -1,0 +1,140 @@
+:root {
+  --bg-main: #111817;
+  --bg-surface: #1A2422;
+  --bg-surface-2: #222F2D;
+  --border-color: #344440;
+
+  --primary-teal: #36827F;
+  --primary-teal-hover: #2d6d6a;
+  --mint-green: #BEE5BF;
+  --electric-blue: #3772FF;
+  --alert-red: #F8333C;
+  --warning-yellow: #F2B84B;
+  --warning-orange: #F97316;
+
+  --text-primary: #F5F7F6;
+  --text-secondary: #A3B2AE;
+  --text-muted: #71817C;
+
+  --board-light: #E8E8D8;
+  --board-dark: #759B83;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface-2);
+  color: var(--text-primary);
+  transition: all 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--text-secondary);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background-color: var(--primary-teal);
+  border-color: var(--primary-teal);
+  color: #fff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--primary-teal-hover);
+}
+
+/* Badges phân loại nước đi */
+.badge-inaccuracy {
+  background: rgba(242, 184, 75, 0.18);
+  color: var(--warning-yellow);
+  border: 1px solid rgba(242, 184, 75, 0.4);
+}
+.badge-mistake {
+  background: rgba(249, 115, 22, 0.18);
+  color: var(--warning-orange);
+  border: 1px solid rgba(249, 115, 22, 0.4);
+}
+.badge-blunder {
+  background: rgba(248, 51, 60, 0.18);
+  color: var(--alert-red);
+  border: 1px solid rgba(248, 51, 60, 0.4);
+}
+.badge-brilliant {
+  background: rgba(38, 194, 163, 0.18);
+  color: #26c2a3;
+  border: 1px solid rgba(38, 194, 163, 0.45);
+}
+.badge-best {
+  background: rgba(69, 194, 38, 0.18);
+  color: #45c226;
+  border: 1px solid rgba(69, 194, 38, 0.45);
+}
+.badge-okay {
+  background: rgba(113, 222, 87, 0.16);
+  color: #71de57;
+  border: 1px solid rgba(113, 222, 87, 0.4);
+}
+.badge-critical {
+  background: rgba(55, 114, 255, 0.18);
+  color: #3772FF;
+  border: 1px solid rgba(55, 114, 255, 0.45);
+}
+cg-board {
+  background-color: #759B83 !important;
+  background-image: repeating-conic-gradient(#E8E8D8 0% 25%, #759B83 0% 50%) !important;
+  background-size: 25% 25% !important;
+  background-position: 0 0 !important;
+}
+/* Ô xuất phát của nước vừa đi (nhạt hơn) */
+cg-board square.last-move {
+  background-color: rgba(190, 229, 191, 0.35) !important;
+}
+
+/* Ô đích của nước vừa đi (ô có quân cờ đứng trên -> đậm và nổi bật hơn) */
+cg-board square.last-move:has(piece) {
+  background-color: rgba(190, 229, 191, 0.72) !important;
+  box-shadow: inset 0 0 0 2px rgba(69, 194, 38, 0.65);
+}
+/* Ghi đè nền trắng mặc định của trình duyệt khi Autofill */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #16201e inset !important;
+  -webkit-text-fill-color: #f5f7f6 !important;
+  caret-color: #f5f7f6 !important;
+  transition: background-color 5000s ease-in-out 0s;
+}

@@ -1,0 +1,29 @@
+# Dependencies (chặn ở cả thư mục gốc lẫn bên trong be/ và fe/)
+node_modules/
+vendor/
+
+# Environment & Keys
+.env
+.env.*
+!.env.example
+
+# Build & Cache
+dist/
+/be/public/build/
+/be/public/hot
+/be/storage/*.key
+/be/storage/logs/*.log
+/be/storage/framework/cache/*
+/be/storage/framework/sessions/*
+/be/storage/framework/views/*
+
+# SQLite & Stockfish binary
+/be/database/database.sqlite
+/be/storage/app/stockfish/*.exe
+/be/storage/app/stockfish/stockfish*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
