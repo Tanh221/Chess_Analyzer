@@ -17,12 +17,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
-# Copy composer files trước để tận dụng layer cache
+# Copy composer files trước để tận dụng layer cache (bỏ qua scripts vì chưa có artisan/app)
 COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+RUN composer install --no-dev --no-interaction --prefer-dist --no-scripts
 
-# Copy toàn bộ mã nguồn Laravel
+# Copy toàn bộ mã nguồn Laravel rồi tối ưu autoloader
 COPY . .
+RUN composer dump-autoload --optimize
 
 # Đảm bảo quyền ghi cho storage, bootstrap/cache và quyền thực thi cho start.sh
 RUN chmod -R 775 storage bootstrap/cache \
