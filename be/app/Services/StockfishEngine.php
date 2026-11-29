@@ -12,10 +12,24 @@ class StockfishEngine
     public function __construct()
     {
         $ext = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
-        $binaryPath = base_path("bin/stockfish{$ext}");
+        $localFallback = base_path("bin/stockfish{$ext}");
 
-        if (!file_exists($binaryPath)) {
-            throw new RuntimeException("Không tìm thấy Stockfish binary tại: {$binaryPath}");
+        $candidates = array_filter([
+            env('STOCKFISH_PATH'),
+            PHP_OS_FAMILY !== 'Windows' ? '/usr/games/stockfish' : null,
+            $localFallback,
+        ]);
+
+        $binaryPath = null;
+        foreach ($candidates as $path) {
+            if (is_string($path) && $path !== '' && file_exists($path)) {
+                $binaryPath = $path;
+                break;
+            }
+        }
+
+        if (!$binaryPath) {
+            throw new RuntimeException("Không tìm thấy Stockfish binary. Đã kiểm tra: " . implode(', ', $candidates));
         }
 
         $descriptors = [
