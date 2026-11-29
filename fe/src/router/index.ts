@@ -58,11 +58,17 @@ let isAuthenticated: boolean | null = null;
 
 router.beforeEach(async (to) => {
   if (isAuthenticated === null) {
-    try {
-      await api.get('/api/auth/me');
-      isAuthenticated = true;
-    } catch {
+    const token = localStorage.getItem('auth_token');
+    if (!token) {
       isAuthenticated = false;
+    } else {
+      try {
+        await api.get('/api/auth/me');
+        isAuthenticated = true;
+      } catch {
+        localStorage.removeItem('auth_token');
+        isAuthenticated = false;
+      }
     }
   }
 
@@ -78,6 +84,9 @@ router.beforeEach(async (to) => {
 // Export hàm để cập nhật nhanh trạng thái khi login/logout
 export function setAuthState(status: boolean) {
   isAuthenticated = status;
+  if (!status) {
+    localStorage.removeItem('auth_token');
+  }
 }
 
 export default router;

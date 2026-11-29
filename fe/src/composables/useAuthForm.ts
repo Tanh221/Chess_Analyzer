@@ -25,20 +25,24 @@ export function useAuthForm() {
     errorMsg.value = '';
 
     try {
-      await api.get('/sanctum/csrf-cookie');
+      const endpoint = mode.value === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const payload =
+        mode.value === 'login'
+          ? {
+              email: email.value,
+              password: password.value,
+              remember: rememberMe.value,
+            }
+          : {
+              name: name.value,
+              email: email.value,
+              password: password.value,
+            };
 
-      if (mode.value === 'login') {
-        await api.post('/api/auth/login', {
-          email: email.value,
-          password: password.value,
-          remember: rememberMe.value,
-        });
-      } else {
-        await api.post('/api/auth/register', {
-          name: name.value,
-          email: email.value,
-          password: password.value,
-        });
+      const res = await api.post(endpoint, payload);
+
+      if (res.data?.token) {
+        localStorage.setItem('auth_token', res.data.token);
       }
 
       setAuthState(true);
