@@ -322,6 +322,8 @@ npm run dev
 
 Truy cập ứng dụng tại địa chỉ: **http://localhost:5173**
 
+hoặc là dùng link deploy của mình : **https://chess-analyzer-by-tanh.vercel.app**
+
 ------------------------------------------------------------------------
 
 ## Danh sách API chính
