@@ -636,7 +636,7 @@ export function useGameAnalysis() {
   };
 
   const startSse = (id: string) => {
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+    const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
     eventSource = new EventSource(`${baseUrl}/api/analyses/${id}/events`, { withCredentials: true });
     eventSource.onmessage = async (event) => {
       const data = JSON.parse(event.data);

@@ -9,14 +9,14 @@ Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login', [AuthController::class, 'login']);
 Route::middleware('auth:sanctum')->post('/evaluate-fen', function (\Illuminate\Http\Request $request, \App\Services\GameAnalyzer $analyzer) {
     $data = $request->validate([
-        'fen' => 'required|string|max:120',
+        'fen' => ['required', 'string', 'max:120', 'regex:/^[1-8pnbrqkPNBRQK\/]+ [wb] (-|[KQkq]+) (-|[a-h][36]) \d+ \d+\z/'],
     ]);
     return response()->json($analyzer->evaluateSingleFen($data['fen']));
 });
 Route::get('/external-games', function (\Illuminate\Http\Request $request, \App\Services\ExternalChessImporter $importer) {
     $data = $request->validate([
-        'platform' => 'required|in:chesscom,lichess',
-        'username' => 'required|string|max:60',
+        'platform' => ['required', 'in:chesscom,lichess'],
+        'username' => ['required', 'string', 'max:60'],
     ]);
 
     try {
