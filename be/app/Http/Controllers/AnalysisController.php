@@ -24,14 +24,14 @@ class AnalysisController extends Controller
         }
 
         $validated = $request->validate([
-            'node_limit' => ['nullable', 'integer', 'min:10000', 'max:500000'],
+            'node_limit' => ['nullable', 'integer', 'min:5000', 'max:500000'],
         ]);
 
         $analysis = $game->analyses()->create([
             'status' => 'queued',
             'progress' => 0,
             'engine_version' => 'Stockfish 19',
-            'node_limit' => $validated['node_limit'] ?? 50000,
+            'node_limit' => $validated['node_limit'] ?? 20000,
         ]);
 
         AnalyzeGameJob::dispatch($analysis);
