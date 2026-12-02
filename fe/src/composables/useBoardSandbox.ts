@@ -24,6 +24,7 @@ export function useBoardSandbox() {
   const moveListRef = ref<HTMLElement | null>(null);
   let isSyncingBoard = false;
   const fenCache = new Map<string, any>();
+  const showEvalDetails = ref<boolean>(true);
 
   const boardConfig = ref<any>({
     fen: START_FEN,
@@ -84,6 +85,14 @@ export function useBoardSandbox() {
 
   const drawBestMoveArrow = (bestMoveUci?: string) => {
     if (!boardApi.value) return;
+
+    if (!showEvalDetails.value) {
+      boardApi.value.setConfig({
+        drawable: { autoShapes: [], shapes: [] },
+      });
+      return;
+    }
+
     if (bestMoveUci && bestMoveUci.length >= 4) {
       boardApi.value.setConfig({
         drawable: {
@@ -100,7 +109,7 @@ export function useBoardSandbox() {
       });
     } else {
       boardApi.value.setConfig({
-        drawable: { autoShapes: [] },
+        drawable: { autoShapes: [], shapes: [] },
       });
     }
   };
@@ -108,7 +117,7 @@ export function useBoardSandbox() {
   const applyEvalData = (fen: string, moveIndex: number | null, data: any) => {
     if (currentFen.value === fen) {
       evalData.value = data;
-      drawBestMoveArrow(data?.best_move);
+      drawBestMoveArrow(showEvalDetails.value ? data?.best_move : undefined);
     }
     if (moveIndex !== null && moves.value[moveIndex]) {
       moves.value[moveIndex].evalData = data;
@@ -116,6 +125,11 @@ export function useBoardSandbox() {
   };
 
   const evaluatePosition = async (fen: string, moveIndex: number | null) => {
+    if (!showEvalDetails.value) {
+      drawBestMoveArrow(undefined);
+      return;
+    }
+
     if (isGameOver.value) {
       evalData.value = null;
       drawBestMoveArrow(undefined);
@@ -139,9 +153,22 @@ export function useBoardSandbox() {
     }
   };
 
+  const toggleEvalDetails = () => {
+    showEvalDetails.value = !showEvalDetails.value;
+    if (!showEvalDetails.value) {
+      drawBestMoveArrow(undefined);
+    } else {
+      evaluatePosition(currentFen.value, moves.value.length > 0 ? moves.value.length - 1 : null);
+    }
+  };
+
   const onBoardCreated = (apiInstance: any) => {
     boardApi.value = apiInstance;
-    evaluatePosition(START_FEN, null);
+    if (showEvalDetails.value) {
+      evaluatePosition(START_FEN, null);
+    } else {
+      drawBestMoveArrow(undefined);
+    }
   };
 
   const onBoardMove = async (moveInfo: any) => {
@@ -167,7 +194,9 @@ export function useBoardSandbox() {
       moveListRef.value.scrollTop = moveListRef.value.scrollHeight;
     }
 
-    await evaluatePosition(newFen, moves.value.length - 1);
+    if (showEvalDetails.value) {
+      await evaluatePosition(newFen, moves.value.length - 1);
+    }
   };
 
   const getLegalDests = (fen: string) => {
@@ -214,10 +243,12 @@ export function useBoardSandbox() {
         lastRecord.evalData = cachedEval;
       }
       evalData.value = cachedEval;
-      drawBestMoveArrow(cachedEval.best_move);
+      drawBestMoveArrow(showEvalDetails.value ? cachedEval.best_move : undefined);
     } else {
       drawBestMoveArrow(undefined);
-      evaluatePosition(targetFen, moves.value.length > 0 ? moves.value.length - 1 : null);
+      if (showEvalDetails.value) {
+        evaluatePosition(targetFen, moves.value.length > 0 ? moves.value.length - 1 : null);
+      }
     }
   };
 
@@ -240,7 +271,9 @@ export function useBoardSandbox() {
     isSyncingBoard = false;
 
     drawBestMoveArrow(undefined);
-    evaluatePosition(START_FEN, null);
+    if (showEvalDetails.value) {
+      evaluatePosition(START_FEN, null);
+    }
   };
 
   const flipBoard = () => {
@@ -377,5 +410,7 @@ export function useBoardSandbox() {
     resetBoard,
     flipBoard,
     handleLogout,
+    showEvalDetails,
+    toggleEvalDetails,
   };
 }

@@ -9,8 +9,13 @@
           <span class="result-pill">{{ analysis?.game?.result }}</span>
         </div>
       </div>
-      <div class="engine-badge">
-        <span class="dot"></span> {{ analysis?.engine_version || 'Stockfish 19' }}
+      <div class="topbar-actions">
+        <button type="button" class="btn" @click="toggleEvalDetails">
+          {{ showEvalDetails ? 'Hide Eval' : 'Show Eval' }}
+        </button>
+        <div class="engine-badge">
+          <span class="dot"></span> {{ analysis?.engine_version || 'Stockfish 19' }}
+        </div>
       </div>
     </div>
 
@@ -31,7 +36,7 @@
       <div class="left-col">
         <div class="board-wrapper">
           <!-- Evaluation Bar dọc -->
-          <div class="eval-bar">
+          <div v-if="showEvalDetails" class="eval-bar" :class="{ flipped: boardOrientation === 'black' }">
             <div class="eval-black" :style="{ height: (100 - whiteWinPercent) + '%' }"></div>
             <div class="eval-white" :style="{ height: whiteWinPercent + '%' }"></div>
             <span class="eval-label" :class="whiteWinPercent >= 50 ? 'white-adv' : 'black-adv'">
@@ -238,7 +243,7 @@
         </div>
 
         <!-- Position Evaluation -->
-        <div class="card panel-box">
+        <div v-if="showEvalDetails" class="card panel-box">
           <div class="panel-title-row">
             <span class="panel-title">POSITION EVALUATION</span>
             <span v-if="evaluatingFen" class="panel-title" style="color: var(--mint-green)">Calculating...</span>
@@ -320,6 +325,8 @@ const {
   chartData,
   chartOptions,
   currentPlyLinePlugin,
+  showEvalDetails,
+  toggleEvalDetails,
   onBoardCreated,
   onBoardMove,
   isExploreBranchHere,
@@ -331,10 +338,16 @@ const {
   flipBoard,
   togglePlay,
   handleLogout,
+  boardOrientation,
 } = useGameAnalysis();
 </script>
 
 <style scoped>
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .analysis-grid {
   display: grid;
   grid-template-columns: minmax(520px, 1.35fr) minmax(300px, 1fr) 320px;
@@ -433,6 +446,21 @@ const {
   border: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
+}
+
+/* Khi xoay bàn cờ sang bên Đen: Đen nằm dưới, Trắng nằm trên */
+.eval-bar.flipped {
+  flex-direction: column-reverse;
+}
+
+.eval-bar.flipped .eval-label.white-adv {
+  top: 12px;
+  bottom: auto;
+}
+
+.eval-bar.flipped .eval-label.black-adv {
+  bottom: 12px;
+  top: auto;
 }
 .eval-black {
   background: #1d2423;

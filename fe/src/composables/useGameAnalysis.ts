@@ -38,6 +38,7 @@ export function useGameAnalysis() {
   const currentPly = ref(0);
   const isPlaying = ref(false);
   const evalChartRef = ref<any>(null);
+  const showEvalDetails = ref<boolean>(true);
 
   let playTimer: number | null = null;
   let pollTimer: number | null = null;
@@ -285,7 +286,7 @@ export function useGameAnalysis() {
       }
       exploreEval.value = evalRes;
 
-      if (evalRes?.best_move && evalRes.best_move.length >= 4) {
+      if (showEvalDetails.value && evalRes?.best_move && evalRes.best_move.length >= 4) {
         boardApi?.setConfig({
           drawable: {
             enabled: true,
@@ -297,6 +298,15 @@ export function useGameAnalysis() {
                 brush: 'green',
               },
             ],
+          },
+        });
+      } else {
+        boardApi?.setConfig({
+          drawable: {
+            enabled: false,
+            visible: false,
+            shapes: [],
+            autoShapes: [],
           },
         });
       }
@@ -348,6 +358,13 @@ export function useGameAnalysis() {
 
     updateBoardDraggable(newFen);
 
+    if (!showEvalDetails.value) {
+      boardApi?.setConfig({
+        drawable: { enabled: false, visible: false, shapes: [], autoShapes: [] },
+      });
+      return;
+    }
+
     if (cachedEval) {
       applyEvalToExploreBoard(newFen, currentIdx, cachedEval);
       return;
@@ -377,14 +394,14 @@ export function useGameAnalysis() {
     const lastMoveSquares = [item.uci.slice(0, 2), item.uci.slice(2, 4)];
     const bm = item.evalData?.best_move;
     const shapes =
-      bm && bm.length >= 4
+      showEvalDetails.value && bm && bm.length >= 4
         ? [{ orig: bm.slice(0, 2) as any, dest: bm.slice(2, 4) as any, brush: 'green' }]
         : [];
 
     boardApi?.setPosition(item.fen);
     boardApi?.setConfig({
       lastMove: lastMoveSquares as any,
-      drawable: { enabled: true, visible: true, shapes },
+      drawable: { enabled: showEvalDetails.value, visible: showEvalDetails.value, shapes, autoShapes: [] },
     });
     updateBoardDraggable(item.fen);
   };
@@ -440,7 +457,7 @@ export function useGameAnalysis() {
 
     const nextMoveEval = moveEvals.value[clamped];
     const arrowShapes =
-      nextMoveEval?.best_move && nextMoveEval.best_move.length >= 4
+      showEvalDetails.value && nextMoveEval?.best_move && nextMoveEval.best_move.length >= 4
         ? [
             {
               orig: nextMoveEval.best_move.slice(0, 2) as any,
@@ -454,14 +471,24 @@ export function useGameAnalysis() {
     boardApi?.setConfig({
       lastMove: lastMoveSquares as any,
       drawable: {
-        enabled: true,
-        visible: true,
+        enabled: showEvalDetails.value,
+        visible: showEvalDetails.value,
         shapes: arrowShapes,
+        autoShapes: [],
       },
     });
 
     updateBoardDraggable(currentFen);
     evalChartRef.value?.chart?.update('none');
+  };
+
+  const toggleEvalDetails = () => {
+    showEvalDetails.value = !showEvalDetails.value;
+    if (isExploreMode.value && exploreActiveIdx.value >= 0) {
+      goToExploreStep(exploreActiveIdx.value);
+    } else {
+      goToPly(currentPly.value);
+    }
   };
 
   const flipBoard = () => {
@@ -739,5 +766,8 @@ export function useGameAnalysis() {
     flipBoard,
     togglePlay,
     handleLogout,
+    showEvalDetails,
+    toggleEvalDetails,
+    boardOrientation,
   };
 }

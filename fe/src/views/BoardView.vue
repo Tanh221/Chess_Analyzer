@@ -3,7 +3,11 @@
     <div class="board-workspace">
       <!-- CỘT TRÁI: EVAL BAR + BÀN CỜ FULL CHIỀU CAO MÀN HÌNH -->
       <div class="board-stage">
-        <div class="eval-bar-vertical" :class="{ flipped: boardOrientation === 'black' }">
+        <div
+          v-if="showEvalDetails"
+          class="eval-bar-vertical"
+          :class="{ flipped: boardOrientation === 'black' }"
+        >
           <div class="eval-white-fill" :style="{ height: whiteWinPercent + '%' }"></div>
           <span class="eval-score-tag" :class="whiteWinPercent >= 50 ? 'on-white' : 'on-black'">
             {{ formattedEvalScore }}
@@ -27,6 +31,14 @@
             {{ isGameOver ? gameOverText : (currentTurn === 'w' ? 'White to move' : 'Black to move') }}
           </span>
           <div class="board-actions">
+            <button
+              type="button"
+              class="btn"
+              title="Toggle Eval Bar & Stockfish"
+              @click="toggleEvalDetails"
+            >
+              {{ showEvalDetails ? 'Eval: ON' : 'Eval: OFF' }}
+            </button>
             <button type="button" class="btn" title="Flip board" @click="flipBoard">
               ⇅ Flip
             </button>
@@ -76,7 +88,7 @@
         </section>
 
         <!-- NỬA DƯỚI: ĐÁNH GIÁ STOCKFISH -->
-        <section class="card engine-panel">
+        <section v-if="showEvalDetails" class="card engine-panel">
           <div class="panel-header">
             <span class="panel-title">♞ STOCKFISH 19 EVALUATION</span>
             <span v-if="evaluating" class="eval-spinner">Calculating...</span>
@@ -123,6 +135,8 @@ const {
   formattedBestMove,
   formattedPv,
   moveListRef,
+  showEvalDetails,
+  toggleEvalDetails,
   onBoardCreated,
   onBoardMove,
   undoMove,
@@ -164,8 +178,20 @@ const {
   flex-shrink: 0;
 }
 
+/* Khi bàn cờ xoay sang Đen: phần Trắng dồn lên trên, phần Đen ở dưới */
 .eval-bar-vertical.flipped {
+  flex-direction: column-reverse;
   justify-content: flex-start;
+}
+
+.eval-bar-vertical.flipped .eval-score-tag.on-white {
+  top: 4px;
+  bottom: auto;
+}
+
+.eval-bar-vertical.flipped .eval-score-tag.on-black {
+  bottom: 4px;
+  top: auto;
 }
 
 .eval-white-fill {
