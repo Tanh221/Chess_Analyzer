@@ -7,11 +7,19 @@ use App\Models\MoveEval;
 
 class GameAnalyzer
 {
+    private const PIECE_VALUES = [
+        'p' => 100,
+        'n' => 320,
+        'b' => 330,
+        'r' => 500,
+        'q' => 900,
+        'k' => 20000,
+    ];
+
     public function detectOpening(array $sanMoves, string $rawPgn = ''): array
     {
         $openings = config('eco_openings', []);
 
-        // 1. Xây dựng bảng tra cứu theo FEN (để bắt được mọi trường hợp đảo thứ tự nước đi)
         static $fenMap = null;
         if ($fenMap === null) {
             $fenMap = [];
@@ -33,7 +41,6 @@ class GameAnalyzer
             }
         }
 
-        // 2. Chạy các nước đi thực tế của ván đấu qua ChessBoard và đối chiếu FEN
         $matched = null;
         $bookPlies = 0;
         $board = new ChessBoard();
@@ -50,7 +57,6 @@ class GameAnalyzer
             }
         }
 
-        // 3. Fallback đọc từ tag PGN ([Opening], [ECOUrl] của Chess.com, hoặc [ECO])
         if (!$matched) {
             preg_match('/\[ECO\s+"([^"]+)"\]/', $rawPgn, $ecoM);
             preg_match('/\[Opening\s+"([^"]+)"\]/', $rawPgn, $openM);
@@ -83,6 +89,7 @@ class GameAnalyzer
             'book_plies' => $bookPlies,
         ];
     }
+
     private function fallbackEcoCategory(string $eco): string
     {
         return match (true) {
@@ -100,6 +107,7 @@ class GameAnalyzer
             default => "Opening ({$eco})",
         };
     }
+
     public function analyze(Analysis $analysis): void
     {
         $game = $analysis->game()->firstOrFail();
@@ -120,7 +128,6 @@ class GameAnalyzer
         $engine = new StockfishEngine();
         $engine->newGame();
 
-        // Đánh giá thế cờ xuất phát (ply 0 - góc nhìn Trắng)
         $prevEval = $engine->evaluateMoves([], $analysis->node_limit);
 
         $board = new ChessBoard();
@@ -131,13 +138,19 @@ class GameAnalyzer
         foreach ($sanMoves as $index => $san) {
             $ply = $index + 1;
             $isWhiteTurn = ($board->turn() === 'w');
+            $oppColor = $isWhiteTurn ? 'b' : 'w';
             $fenBefore = $board->fen();
+
+            $destSq = $this->extractDestSquare($san);
+            $capturedValue = $this->getPieceValueAtSquare($fenBefore, $destSq, $oppColor, $san);
+            $moverPieceValue = $this->getMoverPieceValue($fenBefore, $san, $isWhiteTurn);
 
             $move = $board->move($san);
             if ($move === null) {
                 throw new \RuntimeException("Nước đi không hợp lệ ở nửa nước {$ply}: {$san}");
             }
 
+            $fenAfter = $board->fen();
             $uciMove = $move['from'] . $move['to'] . ($move['promotion'] ?? '');
             $uciHistory[] = $uciMove;
 
@@ -169,9 +182,29 @@ class GameAnalyzer
             $winDrop = max(0.0, $winBeforeMover - $winAfterMover);
 
             $bestMoveBefore = $prevEval['bestmove'];
-            $winGain = $winAfterMover - $winBeforeMover;
+            $oppSeeGain = (!$move['isCheckmate'] && !empty($move['to']))
+                ? $this->opponentSeeGain($fenAfter, $move['to'], $oppColor)
+                : 0;
+
+            $netSacrifice = $oppSeeGain - $capturedValue;
+
+            $isBrilliant = $this->isBrilliantMove(
+                $san,
+                $uciMove,
+                $bestMoveBefore,
+                $winDrop,
+                $winAfterMover,
+                $oppSeeGain,
+                $capturedValue,
+                $moverPieceValue,
+                $netSacrifice,
+                (bool) $move['isCheckmate']
+            );
+
             $label = null;
-            if ($ply <= $openingInfo['book_plies']) {
+            if ($isBrilliant) {
+                $label = 'brilliant';
+            } elseif ($ply <= $openingInfo['book_plies']) {
                 $label = 'book';
             } elseif ($winDrop >= 15) {
                 $label = 'blunder';
@@ -179,11 +212,7 @@ class GameAnalyzer
                 $label = 'mistake';
             } elseif ($winDrop >= 5) {
                 $label = 'inaccuracy';
-            } elseif ($uciMove !== $bestMoveBefore && $winGain >= 3.0 && $winAfterMover >= 55.0) {
-                // Brilliant: nước đi xuất sắc ngoài dự đoán ban đầu của engine và tạo ưu thế lớn
-                $label = 'brilliant';
             } elseif ($uciMove === $bestMoveBefore && $winBeforeMover >= 35.0 && $winBeforeMover <= 65.0 && $winAfterMover >= 55.0) {
-                // Critical Move: nước đi duy nhất chính xác trong thế cờ căng thẳng giúp xoay chuyển cục diện
                 $label = 'critical';
             } elseif ($uciMove === $bestMoveBefore || $winDrop <= 0.2) {
                 $label = 'best';
@@ -232,6 +261,307 @@ class GameAnalyzer
             'finished_at' => now(),
         ]);
     }
+
+    private function isBrilliantMove(
+        string $san,
+        string $uciMove,
+        ?string $bestMoveBefore,
+        float $winDrop,
+        float $winAfterMover,
+        int $oppSeeGain,
+        int $capturedValue,
+        int $moverPieceValue,
+        int $netSacrifice,
+        bool $isCheckmate
+    ): bool {
+        if ($isCheckmate) {
+            return false;
+        }
+
+        // Bỏ qua các pha đổi quân ngang giá hoặc ăn quân giá trị lớn hơn/bằng quân đi mà không mất ròng đáng kể
+        $isEvenExchange = str_contains($san, 'x') && ($capturedValue + 60 >= $moverPieceValue) && ($netSacrifice < 180);
+        if ($isEvenExchange) {
+            return false;
+        }
+
+        // Có thí chất thực sự trên ô đích
+        $hasSacrifice = ($oppSeeGain >= 250 && $netSacrifice >= 180)
+            || ($oppSeeGain >= 250 && $winDrop <= 2.0 && $capturedValue < $moverPieceValue);
+
+        if (!$hasSacrifice) {
+            return false;
+        }
+
+        // Là nước tốt nhất hoặc gần tốt nhất (không làm sụt giảm nhiều cơ hội thắng)
+        $isNearBest = ($uciMove === $bestMoveBefore && $winDrop <= 6.0) || ($winDrop <= 2.5);
+        if (!$isNearBest) {
+            return false;
+        }
+
+        // Thế cờ sau nước thí không quá tệ (chấp nhận thế cân bằng/hơi kém có bù trừ ~40%+)
+        return $winAfterMover >= 40.0;
+    }
+
+    private function getMoverPieceValue(string $fen, string $san, bool $isWhiteTurn): int
+    {
+        $clean = rtrim($san, '+#!?');
+        if ($clean === 'O-O' || $clean === 'O-O-O' || $clean === '0-0' || $clean === '0-0-0') {
+            return self::PIECE_VALUES['k'];
+        }
+        if (preg_match('/^([NBRQK])/', $clean, $m)) {
+            return self::PIECE_VALUES[strtolower($m[1])] ?? self::PIECE_VALUES['p'];
+        }
+        if (preg_match('/=([QRBN])$/i', $clean, $pm)) {
+            return self::PIECE_VALUES[strtolower($pm[1])] ?? self::PIECE_VALUES['p'];
+        }
+        return self::PIECE_VALUES['p'];
+    }
+
+    private function extractDestSquare(string $san): ?string
+    {
+        $clean = preg_replace('/[+#?!]+$/', '', trim($san));
+        $clean = preg_replace('/=[QRBN]$/i', '', $clean);
+        if (preg_match('/([a-h][1-8])$/', $clean, $m)) {
+            return strtolower($m[1]);
+        }
+        return null;
+    }
+
+    private function getPieceValueAtSquare(string $fen, ?string $square, string $oppColor, string $san): int
+    {
+        if (!str_contains($san, 'x') || $square === null) {
+            return 0;
+        }
+
+        $grid = $this->fenToGrid($fen);
+        $coord = $this->squareToCoord($square);
+        if ($coord === null) {
+            return 0;
+        }
+
+        [$r, $c] = $coord;
+        $piece = $grid[$r][$c] ?? null;
+
+        if ($piece === null) {
+            return self::PIECE_VALUES['p'];
+        }
+
+        $color = ctype_upper($piece) ? 'w' : 'b';
+        if ($color !== $oppColor) {
+            return 0;
+        }
+
+        return self::PIECE_VALUES[strtolower($piece)] ?? 0;
+    }
+
+    private function opponentSeeGain(string $fen, string $targetSquare, string $oppColor): int
+    {
+        $grid = $this->fenToGrid($fen);
+        $targetCoord = $this->squareToCoord($targetSquare);
+        if ($targetCoord === null) {
+            return 0;
+        }
+
+        [$tr, $tc] = $targetCoord;
+        $occupant = $grid[$tr][$tc] ?? null;
+        if ($occupant === null) {
+            return 0;
+        }
+
+        $occupantVal = self::PIECE_VALUES[strtolower($occupant)] ?? 0;
+        $moverColor = ($oppColor === 'w') ? 'b' : 'w';
+
+        $gain = $this->seeMinimax($grid, $tr, $tc, $oppColor, $oppColor, $moverColor, $occupantVal, 0);
+        return max(0, $gain);
+    }
+
+    private function seeMinimax(
+        array &$grid,
+        int $tr,
+        int $tc,
+        string $currentTurn,
+        string $maximizerSide,
+        string $minimizerSide,
+        int $capturedPieceVal,
+        int $depth
+    ): int {
+        if ($depth >= 16) {
+            return 0;
+        }
+
+        $attacker = $this->findLeastValuableAttacker($grid, $tr, $tc, $currentTurn);
+        if ($attacker === null) {
+            return 0;
+        }
+
+        [$ar, $ac, $pieceChar, $attackerVal] = $attacker;
+        $nextTurn = ($currentTurn === 'w') ? 'b' : 'w';
+
+        $prevTarget = $grid[$tr][$tc];
+        $grid[$ar][$ac] = null;
+        $grid[$tr][$tc] = $pieceChar;
+
+        $futureDelta = $this->seeMinimax(
+            $grid,
+            $tr,
+            $tc,
+            $nextTurn,
+            $maximizerSide,
+            $minimizerSide,
+            $attackerVal,
+            $depth + 1
+        );
+
+        $grid[$ar][$ac] = $pieceChar;
+        $grid[$tr][$tc] = $prevTarget;
+
+        if ($currentTurn === $maximizerSide) {
+            return max(0, $capturedPieceVal + $futureDelta);
+        }
+
+        return min(0, -$capturedPieceVal + $futureDelta);
+    }
+
+    private function findLeastValuableAttacker(array $grid, int $tr, int $tc, string $side): ?array
+    {
+        $best = null;
+
+        $consider = function (int $r, int $c) use (&$grid, $side, &$best): void {
+            if ($r < 0 || $r > 7 || $c < 0 || $c > 7) {
+                return;
+            }
+            $p = $grid[$r][$c];
+            if ($p === null) {
+                return;
+            }
+            $pColor = ctype_upper($p) ? 'w' : 'b';
+            if ($pColor !== $side) {
+                return;
+            }
+            $type = strtolower($p);
+            $val = self::PIECE_VALUES[$type] ?? 999999;
+            if ($best === null || $val < $best[3]) {
+                $best = [$r, $c, $p, $val];
+            }
+        };
+
+        $pawnRow = ($side === 'w') ? ($tr + 1) : ($tr - 1);
+        if ($pawnRow >= 0 && $pawnRow <= 7) {
+            foreach ([$tc - 1, $tc + 1] as $pc) {
+                if ($pc >= 0 && $pc <= 7) {
+                    $p = $grid[$pawnRow][$pc];
+                    if ($p !== null && strtolower($p) === 'p' && ((ctype_upper($p) ? 'w' : 'b') === $side)) {
+                        $consider($pawnRow, $pc);
+                    }
+                }
+            }
+        }
+
+        $knightOffsets = [
+            [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+            [1, -2],  [1, 2],  [2, -1],  [2, 1],
+        ];
+        foreach ($knightOffsets as [$dr, $dc]) {
+            $nr = $tr + $dr;
+            $nc = $tc + $dc;
+            if ($nr >= 0 && $nr <= 7 && $nc >= 0 && $nc <= 7) {
+                $p = $grid[$nr][$nc];
+                if ($p !== null && strtolower($p) === 'n' && ((ctype_upper($p) ? 'w' : 'b') === $side)) {
+                    $consider($nr, $nc);
+                }
+            }
+        }
+
+        $orthoDirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+        foreach ($orthoDirs as [$dr, $dc]) {
+            $nr = $tr + $dr;
+            $nc = $tc + $dc;
+            while ($nr >= 0 && $nr <= 7 && $nc >= 0 && $nc <= 7) {
+                $p = $grid[$nr][$nc];
+                if ($p !== null) {
+                    $type = strtolower($p);
+                    if (((ctype_upper($p) ? 'w' : 'b') === $side) && in_array($type, ['r', 'q'], true)) {
+                        $consider($nr, $nc);
+                    }
+                    break;
+                }
+                $nr += $dr;
+                $nc += $dc;
+            }
+        }
+
+        $diagDirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+        foreach ($diagDirs as [$dr, $dc]) {
+            $nr = $tr + $dr;
+            $nc = $tc + $dc;
+            while ($nr >= 0 && $nr <= 7 && $nc >= 0 && $nc <= 7) {
+                $p = $grid[$nr][$nc];
+                if ($p !== null) {
+                    $type = strtolower($p);
+                    if (((ctype_upper($p) ? 'w' : 'b') === $side) && in_array($type, ['b', 'q'], true)) {
+                        $consider($nr, $nc);
+                    }
+                    break;
+                }
+                $nr += $dr;
+                $nc += $dc;
+            }
+        }
+
+        for ($dr = -1; $dr <= 1; $dr++) {
+            for ($dc = -1; $dc <= 1; $dc++) {
+                if ($dr === 0 && $dc === 0) continue;
+                $nr = $tr + $dr;
+                $nc = $tc + $dc;
+                if ($nr >= 0 && $nr <= 7 && $nc >= 0 && $nc <= 7) {
+                    $p = $grid[$nr][$nc];
+                    if ($p !== null && strtolower($p) === 'k' && ((ctype_upper($p) ? 'w' : 'b') === $side)) {
+                        $consider($nr, $nc);
+                    }
+                }
+            }
+        }
+
+        return $best;
+    }
+
+    private function fenToGrid(string $fen): array
+    {
+        $placement = explode(' ', trim($fen))[0] ?? '';
+        $rows = explode('/', $placement);
+        $grid = array_fill(0, 8, array_fill(0, 8, null));
+
+        for ($r = 0; $r < 8; $r++) {
+            $rowStr = $rows[$r] ?? '';
+            $c = 0;
+            for ($i = 0; $i < strlen($rowStr) && $c < 8; $i++) {
+                $ch = $rowStr[$i];
+                if (ctype_digit($ch)) {
+                    $c += (int) $ch;
+                } else {
+                    $grid[$r][$c] = $ch;
+                    $c++;
+                }
+            }
+        }
+
+        return $grid;
+    }
+
+    private function squareToCoord(string $sq): ?array
+    {
+        if (strlen($sq) !== 2) {
+            return null;
+        }
+        $file = ord(strtolower($sq[0])) - 97;
+        $rank = (int) $sq[1];
+        if ($file < 0 || $file > 7 || $rank < 1 || $rank > 8) {
+            return null;
+        }
+        $row = 8 - $rank;
+        return [$row, $file];
+    }
+
     public function evaluateSingleFen(string $fen, int $nodeLimit = 20000): array
     {
         $engine = new StockfishEngine();
@@ -240,7 +570,6 @@ class GameAnalyzer
         $rawEval = $engine->evaluateFen($fen, $nodeLimit);
         $engine->close();
 
-        // Quy đổi điểm về góc nhìn của Trắng (nếu đến lượt Đen thì đảo dấu)
         $turn = explode(' ', trim($fen))[1] ?? 'w';
         $sign = ($turn === 'b') ? -1 : 1;
 
@@ -254,6 +583,7 @@ class GameAnalyzer
             'pv'        => $rawEval['pv'],
         ];
     }
+
     private function evalToWhiteWinPercent(?int $cp, ?int $mate): float
     {
         if ($mate !== null) {
