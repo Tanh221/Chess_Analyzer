@@ -114,7 +114,10 @@ body {
 }
 cg-board {
   background-color: #759B83 !important;
-  background-image: repeating-conic-gradient(#E8E8D8 0% 25%, #759B83 0% 50%) !important;
+  background-image: repeating-conic-gradient(
+    #759B83 0% 25%,
+    #E8E8D8 25% 50%
+  ) !important;
   background-size: 25% 25% !important;
   background-position: 0 0 !important;
 }
