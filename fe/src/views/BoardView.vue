@@ -149,10 +149,11 @@ const {
 <style scoped>
 .board-workspace {
   display: grid;
-  grid-template-columns: auto minmax(340px, 1fr);
+  grid-template-columns: max-content minmax(340px, 1fr);
   gap: 20px;
   height: calc(100vh - 32px);
   align-items: stretch;
+  min-width: 0;
 }
 
 .board-stage {
@@ -162,11 +163,12 @@ const {
   gap: 10px;
   height: 100%;
   min-height: 0;
+  min-width: 0;
 }
 
 .eval-bar-vertical {
   width: 28px;
-  height: calc(100vh - 32px);
+  height: 100%;
   background: #1e2221;
   border: 1px solid var(--border-color);
   border-radius: 6px;
@@ -178,20 +180,9 @@ const {
   flex-shrink: 0;
 }
 
-/* Khi bàn cờ xoay sang Đen: phần Trắng dồn lên trên, phần Đen ở dưới */
+/* Lật dọc toàn bộ thanh eval khi bàn cờ xoay sang Đen */
 .eval-bar-vertical.flipped {
-  flex-direction: column-reverse;
-  justify-content: flex-start;
-}
-
-.eval-bar-vertical.flipped .eval-score-tag.on-white {
-  top: 4px;
-  bottom: auto;
-}
-
-.eval-bar-vertical.flipped .eval-score-tag.on-black {
-  bottom: 4px;
-  top: auto;
+  transform: scaleY(-1);
 }
 
 .eval-white-fill {
@@ -208,6 +199,12 @@ const {
   font-weight: 700;
   padding: 3px 0;
   user-select: none;
+  z-index: 2;
+}
+
+/* Giữ chữ không bị lộn ngược khi thanh cha bị scaleY(-1) */
+.eval-bar-vertical.flipped .eval-score-tag {
+  transform: translateX(-50%) scaleY(-1);
 }
 
 .eval-score-tag.on-white {
@@ -221,8 +218,8 @@ const {
 }
 
 .big-board-wrap {
-  width: min(calc(100vh - 32px), calc(100vw - 620px));
-  height: min(calc(100vh - 32px), calc(100vw - 620px));
+  width: min(calc(100vh - 32px), calc(100vw - 660px));
+  height: min(calc(100vh - 32px), calc(100vw - 660px));
   aspect-ratio: 1 / 1;
   flex-shrink: 0;
 }
