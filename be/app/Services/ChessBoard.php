@@ -232,7 +232,74 @@ class ChessBoard
         }
         return true;
     }
+    public function isInCheck(): bool
+    {
+        $isWhite = ($this->turn === 'w');
+        $kingChar = $isWhite ? 'K' : 'k';
+        $kr = -1;
+        $kc = -1;
 
+        for ($r = 0; $r < 8; $r++) {
+            for ($c = 0; $c < 8; $c++) {
+                if ($this->board[$r][$c] === $kingChar) {
+                    $kr = $r;
+                    $kc = $c;
+                    break 2;
+                }
+            }
+        }
+
+        if ($kr === -1) {
+            return false;
+        }
+
+        for ($r = 0; $r < 8; $r++) {
+            for ($c = 0; $c < 8; $c++) {
+                $p = $this->board[$r][$c];
+                if ($p === '') continue;
+                if ($isWhite ? ctype_lower($p) : ctype_upper($p)) {
+                    if ($this->canReach(strtoupper($p), $r, $c, $kr, $kc, !$isWhite)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public function countLegalMoves(): int
+    {
+        $isWhite = ($this->turn === 'w');
+        $count = 0;
+
+        for ($r1 = 0; $r1 < 8; $r1++) {
+            for ($c1 = 0; $c1 < 8; $c1++) {
+                $p = $this->board[$r1][$c1];
+                if ($p === '') continue;
+                if (ctype_upper($p) !== $isWhite) continue;
+
+                $type = strtoupper($p);
+                for ($r2 = 0; $r2 < 8; $r2++) {
+                    for ($c2 = 0; $c2 < 8; $c2++) {
+                        if (!$this->canReach($type, $r1, $c1, $r2, $c2, $isWhite)) {
+                            continue;
+                        }
+                        if ($this->leavesKingInCheck($r1, $c1, $r2, $c2, $isWhite)) {
+                            continue;
+                        }
+                        if ($type === 'P' && ($r2 === 0 || $r2 === 7)) {
+                            $count += 4;
+                        } else {
+                            $count++;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $count;
+    }            
     private function leavesKingInCheck(int $r1, int $c1, int $r2, int $c2, bool $isWhite): bool
     {
         $backup = $this->board;
@@ -294,4 +361,34 @@ class ChessBoard
     {
         return chr(97 + $c) . (8 - $r);
     }
+    public function canOpponentCaptureSquare(string $toSq): bool
+    {
+        [$toR, $toC] = $this->sqToCoord($toSq);
+        $targetPiece = $this->board[$toR][$toC];
+        if ($targetPiece === '') {
+            return false;
+        }
+
+        $isWhite = ($this->turn === 'w');
+
+        for ($r = 0; $r < 8; $r++) {
+            for ($c = 0; $c < 8; $c++) {
+                $p = $this->board[$r][$c];
+                if ($p === '') continue;
+
+                $isPieceWhite = ctype_upper($p);
+                if ($isPieceWhite !== $isWhite) continue;
+
+                $pieceType = strtoupper($p);
+                if ($this->canReach($pieceType, $r, $c, $toR, $toC, $isWhite)) {
+                    if (!$this->leavesKingInCheck($r, $c, $toR, $toC, $isWhite)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
 }

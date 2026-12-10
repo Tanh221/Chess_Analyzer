@@ -44,7 +44,7 @@ class GameAnalyzer
         $matched = null;
         $bookPlies = 0;
         $board = new ChessBoard();
-        $maxCheck = min(count($sanMoves), 24);
+        $maxCheck = min(count($sanMoves), 30);
 
         for ($i = 0; $i < $maxCheck; $i++) {
             if ($board->move($sanMoves[$i]) === null) break;
@@ -79,7 +79,6 @@ class GameAnalyzer
                     'eco'  => $ecoCode,
                     'name' => $openingName,
                 ];
-                $bookPlies = min(count($sanMoves), 6);
             }
         }
 
@@ -132,18 +131,22 @@ class GameAnalyzer
 
         $board = new ChessBoard();
         $uciHistory = [];
-        $whiteAccuracies = [];
-        $blackAccuracies = [];
+        $winPercentsAfter = [];
+        $moveRecords = [];
 
         foreach ($sanMoves as $index => $san) {
             $ply = $index + 1;
             $isWhiteTurn = ($board->turn() === 'w');
             $oppColor = $isWhiteTurn ? 'b' : 'w';
             $fenBefore = $board->fen();
+            $legalMoveCount = $board->countLegalMoves();
+            $isForcedMove = ($legalMoveCount <= 1);
+            $wasInCheck = $board->isInCheck();
 
             $destSq = $this->extractDestSquare($san);
             $capturedValue = $this->getPieceValueAtSquare($fenBefore, $destSq, $oppColor, $san);
             $moverPieceValue = $this->getMoverPieceValue($fenBefore, $san, $isWhiteTurn);
+            $isRecapture = str_contains($san, 'x') && $capturedValue > 0 && $this->isRecaptureOnSquare($fenBefore, $destSq, $isWhiteTurn);
 
             $move = $board->move($san);
             if ($move === null) {
@@ -155,13 +158,14 @@ class GameAnalyzer
             $uciHistory[] = $uciMove;
 
             $winBeforeWhite = $this->evalToWhiteWinPercent($prevEval['cp'], $prevEval['mate']);
-            $winBeforeMover = $isWhiteTurn ? $winBeforeWhite : (100 - $winBeforeWhite);
+            $winBeforeMover = $isWhiteTurn ? $winBeforeWhite : (100.0 - $winBeforeWhite);
 
             if ($move['isCheckmate']) {
-                $currEval = ['cp' => null, 'mate' => 0, 'bestmove' => null, 'pv' => null];
+                $mateVal = $isWhiteTurn ? 0 : -1;
+                $currEval = ['cp' => null, 'mate' => $mateVal, 'bestmove' => null, 'pv' => null];
                 $winAfterWhite = $isWhiteTurn ? 100.0 : 0.0;
                 $evalCpWhite = null;
-                $mateInWhite = 0;
+                $mateInWhite = $mateVal;
             } else {
                 $rawEval = $engine->evaluateMoves($uciHistory, $analysis->node_limit);
 
@@ -178,128 +182,289 @@ class GameAnalyzer
                 $winAfterWhite = $this->evalToWhiteWinPercent($evalCpWhite, $mateInWhite);
             }
 
-            $winAfterMover = $isWhiteTurn ? $winAfterWhite : (100 - $winAfterWhite);
+            $winAfterMover = $isWhiteTurn ? $winAfterWhite : (100.0 - $winAfterWhite);
             $winDrop = max(0.0, $winBeforeMover - $winAfterMover);
+            $winPercentsAfter[] = $winAfterWhite;
 
             $bestMoveBefore = $prevEval['bestmove'];
             $oppSeeGain = (!$move['isCheckmate'] && !empty($move['to']))
                 ? $this->opponentSeeGain($fenAfter, $move['to'], $oppColor)
                 : 0;
+            $opponentCanCaptureDest = (!$move['isCheckmate'] && !empty($move['to']))
+                ? $board->canOpponentCaptureSquare($move['to'])
+                : false;
 
             $netSacrifice = $oppSeeGain - $capturedValue;
+            $isBookMove = ($ply <= min(30, $openingInfo['book_plies'])) && ($winDrop < 10.0);
 
-            $isBrilliant = $this->isBrilliantMove(
-                $san,
-                $uciMove,
-                $bestMoveBefore,
-                $winDrop,
-                $winAfterMover,
-                $oppSeeGain,
-                $capturedValue,
-                $moverPieceValue,
-                $netSacrifice,
-                (bool) $move['isCheckmate']
+            $secondBestLoss = $this->estimateSecondBestLoss($prevEval, $winBeforeMover, $winAfterMover, $uciMove, $bestMoveBefore);
+
+            $label = $this->classifyMove(
+                isBookMove: $isBookMove,
+                isForcedMove: $isForcedMove,
+                wasInCheck: $wasInCheck,
+                san: $san,
+                uciMove: $uciMove,
+                bestMoveBefore: $bestMoveBefore,
+                winBeforeMover: $winBeforeMover,
+                winAfterMover: $winAfterMover,
+                winDrop: $winDrop,
+                secondBestLoss: $secondBestLoss,
+                oppSeeGain: $oppSeeGain,
+                opponentCanCaptureDest: $opponentCanCaptureDest,
+                capturedValue: $capturedValue,
+                moverPieceValue: $moverPieceValue,
+                netSacrifice: $netSacrifice,
+                isRecapture: $isRecapture,
+                isCheckmate: (bool) $move['isCheckmate']
             );
 
-            $label = null;
-            if ($isBrilliant) {
-                $label = 'brilliant';
-            } elseif ($ply <= $openingInfo['book_plies']) {
-                $label = 'book';
-            } elseif ($winDrop >= 15) {
-                $label = 'blunder';
-            } elseif ($winDrop >= 10) {
-                $label = 'mistake';
-            } elseif ($winDrop >= 5) {
-                $label = 'inaccuracy';
-            } elseif ($uciMove === $bestMoveBefore && $winBeforeMover >= 35.0 && $winBeforeMover <= 65.0 && $winAfterMover >= 55.0) {
-                $label = 'critical';
-            } elseif ($uciMove === $bestMoveBefore || $winDrop <= 0.2) {
-                $label = 'best';
-            } else {
-                $label = 'okay';
-            }
+            $moveAccuracy = $this->computeMoveAccuracy($winDrop);
+            $excludeFromAccuracy = $isBookMove || $isForcedMove;
 
-            $accuracy = $winDrop <= 0
-                ? 100.0
-                : max(0.0, min(100.0, 103.1668 * exp(-0.04354 * $winDrop) - 3.1669));
-
-            if ($isWhiteTurn) {
-                $whiteAccuracies[] = $accuracy;
-            } else {
-                $blackAccuracies[] = $accuracy;
-            }
-
-            MoveEval::updateOrCreate(
-                ['analysis_id' => $analysis->id, 'ply' => $ply],
-                [
-                    'san' => $move['san'],
-                    'uci' => $uciMove,
-                    'fen_before' => $fenBefore,
-                    'eval_cp' => $evalCpWhite,
-                    'mate_in' => $mateInWhite,
-                    'best_move' => $bestMoveBefore,
-                    'pv' => $prevEval['pv'],
-                    'win_drop' => round($winDrop, 2),
-                    'label' => $label,
-                ]
-            );
+            $moveRecords[] = [
+                'ply' => $ply,
+                'is_white' => $isWhiteTurn,
+                'san' => $move['san'],
+                'uci' => $uciMove,
+                'fen_before' => $fenBefore,
+                'eval_cp' => $evalCpWhite,
+                'mate_in' => $mateInWhite,
+                'best_move' => $bestMoveBefore,
+                'pv' => $prevEval['pv'],
+                'win_drop' => round($winDrop, 2),
+                'label' => $label,
+                'accuracy' => $moveAccuracy,
+                'exclude_from_accuracy' => $excludeFromAccuracy,
+            ];
 
             $prevEval = $currEval;
 
-            $progress = (int) round(($ply / $totalPlies) * 100);
+            $progress = (int) round((($ply / max(1, $totalPlies)) * 85));
             $analysis->update(['progress' => $progress]);
         }
 
         $engine->close();
 
+        $whiteAcc = $this->calculateSideAccuracy($moveRecords, $winPercentsAfter, true);
+        $blackAcc = $this->calculateSideAccuracy($moveRecords, $winPercentsAfter, false);
+
+        foreach ($moveRecords as $rec) {
+            MoveEval::updateOrCreate(
+                ['analysis_id' => $analysis->id, 'ply' => $rec['ply']],
+                [
+                    'san' => $rec['san'],
+                    'uci' => $rec['uci'],
+                    'fen_before' => $rec['fen_before'],
+                    'eval_cp' => $rec['eval_cp'],
+                    'mate_in' => $rec['mate_in'],
+                    'best_move' => $rec['best_move'],
+                    'pv' => $rec['pv'],
+                    'win_drop' => $rec['win_drop'],
+                    'label' => $rec['label'],
+                ]
+            );
+        }
+
         $analysis->update([
             'status' => 'done',
             'progress' => 100,
-            'white_accuracy' => count($whiteAccuracies) ? round(array_sum($whiteAccuracies) / count($whiteAccuracies), 1) : 100,
-            'black_accuracy' => count($blackAccuracies) ? round(array_sum($blackAccuracies) / count($blackAccuracies), 1) : 100,
+            'white_accuracy' => $whiteAcc,
+            'black_accuracy' => $blackAcc,
             'finished_at' => now(),
         ]);
     }
 
-    private function isBrilliantMove(
+    private function classifyMove(
+        bool $isBookMove,
+        bool $isForcedMove,
+        bool $wasInCheck,
         string $san,
         string $uciMove,
         ?string $bestMoveBefore,
-        float $winDrop,
+        float $winBeforeMover,
         float $winAfterMover,
+        float $winDrop,
+        float $secondBestLoss,
         int $oppSeeGain,
+        bool $opponentCanCaptureDest,
         int $capturedValue,
         int $moverPieceValue,
         int $netSacrifice,
+        bool $isRecapture,
         bool $isCheckmate
-    ): bool {
-        if ($isCheckmate) {
-            return false;
+    ): string {
+        // 6. Book
+        if ($isBookMove) {
+            return 'book';
         }
 
-        // Bỏ qua các pha đổi quân ngang giá hoặc ăn quân giá trị lớn hơn/bằng quân đi mà không mất ròng đáng kể
-        $isEvenExchange = str_contains($san, 'x') && ($capturedValue + 60 >= $moverPieceValue) && ($netSacrifice < 180);
-        if ($isEvenExchange) {
-            return false;
+        // 7. Forced
+        if ($isForcedMove) {
+            return 'forced';
         }
 
-        // Có thí chất thực sự trên ô đích
-        $hasSacrifice = ($oppSeeGain >= 250 && $netSacrifice >= 180)
-            || ($oppSeeGain >= 250 && $winDrop <= 2.0 && $capturedValue < $moverPieceValue);
+        // 1. Brilliant
+        $isDecided = $winBeforeMover >= 97.0 || $winBeforeMover <= 3.0;
+        $isTopOrHalfPawn = ($uciMove === $bestMoveBefore) || ($winDrop <= 4.0);
+        $isEvenExchange = str_contains($san, 'x')
+            && ($capturedValue + 60 >= $moverPieceValue)
+            && ($netSacrifice < 180);
+        $hasMaterialSacrifice = $opponentCanCaptureDest
+            && !$isCheckmate
+            && !$isDecided
+            && !$isEvenExchange
+            && $oppSeeGain >= 200
+            && ($netSacrifice >= 180 || $capturedValue < $moverPieceValue)
+            && $winAfterMover >= 35.0
+            && $isTopOrHalfPawn;
 
-        if (!$hasSacrifice) {
-            return false;
+        if ($hasMaterialSacrifice) {
+            return 'brilliant';
         }
 
-        // Là nước tốt nhất hoặc gần tốt nhất (không làm sụt giảm nhiều cơ hội thắng)
-        $isNearBest = ($uciMove === $bestMoveBefore && $winDrop <= 6.0) || ($winDrop <= 2.5);
-        if (!$isNearBest) {
-            return false;
+        // 2. Critical
+        if (
+            $uciMove === $bestMoveBefore
+            && $winBeforeMover >= 35.0
+            && $winBeforeMover <= 65.0
+            && $winAfterMover >= 55.0
+        ) {
+            return 'critical';
         }
 
-        // Thế cờ sau nước thí không quá tệ (chấp nhận thế cân bằng/hơi kém có bù trừ ~40%+)
-        return $winAfterMover >= 40.0;
+        // 3. Best
+        if ($uciMove === $bestMoveBefore || $winDrop <= 0.5) {
+            return 'best';
+        }
+
+        // 11. Missed win
+        if ($winBeforeMover >= 85.0 && $winAfterMover < 60.0 && $winAfterMover >= 30.0) {
+            return 'missed_win';
+        }
+
+        // 10. Blunder
+        $convertedWinningToLost = ($winBeforeMover >= 65.0 && $winAfterMover <= 35.0);
+        if ($winDrop >= 20.0 || $convertedWinningToLost) {
+            return 'blunder';
+        }
+
+        // 9. Mistake
+        if ($winDrop >= 10.0) {
+            return 'mistake';
+        }
+
+        // 8. Inaccuracy
+        if ($winDrop >= 5.0) {
+            return 'inaccuracy';
+        }
+
+        // 4. Good (< 5.0 winDrop, không phải best/okay)
+        if ($winDrop >= 2.0) {
+            return 'okay';
+        }
+
+        // 5. Okay (< 2.0 winDrop)
+        return 'good';
+    }
+
+    private function estimateSecondBestLoss(
+        array $prevEval,
+        float $winBeforeMover,
+        float $winAfterMover,
+        string $uciMove,
+        ?string $bestMoveBefore
+    ): float {
+        if (isset($prevEval['second_cp']) && $prevEval['second_cp'] !== null) {
+            $secondWin = $this->evalToWhiteWinPercent($prevEval['second_cp'], $prevEval['second_mate'] ?? null);
+            return max(0.0, $winBeforeMover - $secondWin);
+        }
+        return ($uciMove === $bestMoveBefore) ? 0.0 : max(0.0, $winBeforeMover - $winAfterMover);
+    }
+
+    private function isRecaptureOnSquare(string $fenBefore, ?string $destSq, bool $isWhiteTurn): bool
+    {
+        if (!$destSq) {
+            return false;
+        }
+        $grid = $this->fenToGrid($fenBefore);
+        $coord = $this->squareToCoord($destSq);
+        if (!$coord) {
+            return false;
+        }
+        [$tr, $tc] = $coord;
+        $occupant = $grid[$tr][$tc] ?? null;
+        if ($occupant === null) {
+            return false;
+        }
+        $occupantIsWhite = ctype_upper($occupant);
+        return $occupantIsWhite !== $isWhiteTurn;
+    }
+
+    private function computeMoveAccuracy(float $winDrop): float
+    {
+        if ($winDrop <= 0.0) {
+            return 100.0;
+        }
+        $raw = 103.1668 * exp(-0.04354 * $winDrop) - 3.1669;
+        return max(0.0, min(100.0, $raw));
+    }
+
+    private function calculateSideAccuracy(array $moveRecords, array $winPercentsAfter, bool $forWhite): float
+    {
+        $weightedNum = 0.0;
+        $weightedDen = 0.0;
+        $harmonicTerms = [];
+
+        foreach ($moveRecords as $idx => $rec) {
+            if ($rec['is_white'] !== $forWhite || $rec['exclude_from_accuracy']) {
+                continue;
+            }
+
+            $acc = max(0.01, (float) $rec['accuracy']);
+            $weight = $this->computeWindowWeight($winPercentsAfter, $idx, $forWhite);
+
+            $weightedNum += $acc * $weight;
+            $weightedDen += $weight;
+            $harmonicTerms[] = 1.0 / $acc;
+        }
+
+        if (count($harmonicTerms) === 0 || $weightedDen <= 0.0) {
+            return 100.0;
+        }
+
+        $weightedMean = $weightedNum / $weightedDen;
+        $harmonicMean = count($harmonicTerms) / array_sum($harmonicTerms);
+
+        return round(($weightedMean + $harmonicMean) / 2.0, 1);
+    }
+
+    private function computeWindowWeight(array $winPercentsAfter, int $centerIdx, bool $forWhite): float
+    {
+        $halfWindow = 4;
+        $start = max(0, $centerIdx - $halfWindow);
+        $end = min(count($winPercentsAfter) - 1, $centerIdx + $halfWindow);
+
+        $values = [];
+        for ($i = $start; $i <= $end; $i++) {
+            $w = $winPercentsAfter[$i];
+            $values[] = $forWhite ? $w : (100.0 - $w);
+        }
+
+        $n = count($values);
+        if ($n <= 1) {
+            return 1.0;
+        }
+
+        $mean = array_sum($values) / $n;
+        $variance = 0.0;
+        foreach ($values as $v) {
+            $diff = $v - $mean;
+            $variance += $diff * $diff;
+        }
+        $stdDev = sqrt($variance / $n);
+
+        return max(0.5, min(12.0, $stdDev));
     }
 
     private function getMoverPieceValue(string $fen, string $san, bool $isWhiteTurn): int
@@ -562,7 +727,7 @@ class GameAnalyzer
         return [$row, $file];
     }
 
-    public function evaluateSingleFen(string $fen, int $nodeLimit = 20000): array
+    public function evaluateSingleFen(string $fen, int $nodeLimit = 50000): array
     {
         $engine = new StockfishEngine();
         $engine->newGame();

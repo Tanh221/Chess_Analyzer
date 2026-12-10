@@ -30,34 +30,61 @@ export interface ExplorePairRow {
   black: { idx: number; san: string } | null;
 }
 
+const ASSET_FILE_MAP: Record<string, string> = {
+  brilliant: 'brilliant.png',
+  critical: 'critical.png',
+  best: 'best.png',
+  good: 'good.png',
+  okay: 'okay.png',
+  book: 'book.png',
+  forced: 'forced.png',
+  inaccuracy: 'inaccuracy.png',
+  mistake: 'mistake.png',
+  blunder: 'blunder.png',
+  missed_win: 'missed.png',
+};
+
+const BADGE_SYMBOL_MAP: Record<string, string> = {
+  brilliant: '!!',
+  critical: '!',
+  best: '★',
+  good: '👍',
+  okay: '✓',
+  book: '📖',
+  forced: '→',
+  inaccuracy: '?!',
+  mistake: '?',
+  blunder: '??',
+  missed_win: '✕',
+};
+
+const HIGHLIGHT_LABELS = ['brilliant', 'critical', 'inaccuracy', 'mistake', 'blunder', 'missed_win'];
+
+const LABEL_COLOR_MAP: Record<string, string> = {
+  brilliant: '#26c2a3',
+  critical: '#6d9ac4',
+  best: '#76b852',
+  good: '#76b852',
+  okay: '#95b878',
+  book: '#c29b70',
+  forced: '#76b852',
+  inaccuracy: '#f2c335',
+  mistake: '#f5923d',
+  blunder: '#eb4436',
+  missed_win: '#f07167',
+};
+
 export function useGameAnalysis() {
   const route = useRoute();
   const router = useRouter();
+
   const user = ref<any>(null);
   const analysis = ref<any>(null);
   const currentPly = ref(0);
   const isPlaying = ref(false);
   const evalChartRef = ref<any>(null);
   const showEvalDetails = ref<boolean>(true);
-
-  let playTimer: number | null = null;
-  let pollTimer: number | null = null;
-  let boardApi: BoardApi | null = null;
-  const fenCache = new Map<string, any>();
-
-  const onBoardCreated = (apiInstance: BoardApi) => {
-    boardApi = apiInstance;
-  };
-
-  const boardConfig: BoardConfig = {
-    coordinates: true,
-    viewOnly: true,
-  };
   const boardOrientation = ref<'white' | 'black'>('white');
-
-  const moveEvals = computed(() => analysis.value?.move_evals || []);
-  const activeEval = computed(() => (currentPly.value > 0 ? moveEvals.value[currentPly.value - 1] : null));
-  const upcomingEval = computed(() => moveEvals.value[currentPly.value] || null);
 
   // Explore Mode state
   const exploreBasePly = ref<number>(0);
@@ -68,20 +95,37 @@ export function useGameAnalysis() {
   const exploreEval = ref<any>(null);
   const evaluatingFen = ref(false);
 
-  const badgeSymbol = (label: string) =>
-    ({
-      book: '📖',
-      brilliant: '!!',
-      critical: '!',
-      best: '★',
-      okay: '✓',
-      inaccuracy: '?!',
-      mistake: '?',
-      blunder: '??',
-    }[label] || '');
+  let playTimer: number | null = null;
+  let pollTimer: number | null = null;
+  let boardApi: BoardApi | null = null;
+  const fenCache = new Map<string, any>();
+
+  const boardConfig: BoardConfig = {
+    coordinates: true,
+    viewOnly: true,
+  };
+
+  const onBoardCreated = (apiInstance: BoardApi) => {
+    boardApi = apiInstance;
+  };
+
+  const moveEvals = computed(() => analysis.value?.move_evals || []);
+  const activeEval = computed(() =>
+    currentPly.value > 0 ? moveEvals.value[currentPly.value - 1] : null
+  );
+  const upcomingEval = computed(() => moveEvals.value[currentPly.value] || null);
+
+  const classificationIcon = (label?: string | null): string => {
+    if (!label) return '';
+    const file = ASSET_FILE_MAP[label];
+    if (!file) return '';
+    return new URL(`../assets/${file}`, import.meta.url).href;
+  };
+
+  const badgeSymbol = (label: string) => BADGE_SYMBOL_MAP[label] || '';
 
   const showInMoveList = (label?: string | null) => {
-    return Boolean(label && !['best', 'okay'].includes(label));
+    return Boolean(label && !['best', 'good', 'okay', 'forced'].includes(label));
   };
 
   const countLabel = (side: 'w' | 'b', label: string) => {
@@ -91,10 +135,12 @@ export function useGameAnalysis() {
   };
 
   const moveBadgeOverlay = computed(() => {
-    if (isExploreMode.value) return null;
-    if (currentPly.value <= 0) return null;
+    if (isExploreMode.value || currentPly.value <= 0) return null;
     const ev = activeEval.value;
     if (!ev?.uci || ev.uci.length < 4 || !ev.label) return null;
+
+    const icon = classificationIcon(ev.label);
+    if (!icon) return null;
 
     const destSq = ev.uci.slice(2, 4);
     const fileIdx = destSq.charCodeAt(0) - 97;
@@ -105,6 +151,7 @@ export function useGameAnalysis() {
 
     return {
       label: ev.label,
+      icon,
       symbol: badgeSymbol(ev.label),
       style: {
         left: `${(col + 1) * 12.5}%`,
@@ -131,6 +178,7 @@ export function useGameAnalysis() {
     const ev = displayedEval.value;
     if (!ev) return '0.00';
     if (ev.mate_in !== null && ev.mate_in !== undefined) {
+      if (ev.mate_in === 0) return '#';
       return ev.mate_in > 0 ? `+M${ev.mate_in}` : `-M${Math.abs(ev.mate_in)}`;
     }
     const score = (ev.eval_cp ?? 0) / 100;
@@ -141,7 +189,10 @@ export function useGameAnalysis() {
     const ev = displayedEval.value;
     if (!ev) return 50;
     if (ev.mate_in !== null && ev.mate_in !== undefined) {
-      return ev.mate_in >= 0 ? 100 : 0;
+      if (ev.mate_in === 0) {
+        return ev.ply % 2 === 1 ? 100 : 0;
+      }
+      return ev.mate_in > 0 ? 100 : 0;
     }
     const cp = ev.eval_cp ?? 0;
     const winChance = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
@@ -341,7 +392,6 @@ export function useGameAnalysis() {
     const newFen = tempChess.fen();
     const nextPly = exploreBasePly.value + exploreMoves.value.length + 1;
     const uci = `${moveEvent.from}${moveEvent.to}${moveEvent.promotion || ''}`;
-
     const cachedEval = fenCache.get(newFen) ?? null;
 
     const newItem: ExploreMoveItem = {
@@ -401,7 +451,12 @@ export function useGameAnalysis() {
     boardApi?.setPosition(item.fen);
     boardApi?.setConfig({
       lastMove: lastMoveSquares as any,
-      drawable: { enabled: showEvalDetails.value, visible: showEvalDetails.value, shapes, autoShapes: [] },
+      drawable: {
+        enabled: showEvalDetails.value,
+        visible: showEvalDetails.value,
+        shapes,
+        autoShapes: [],
+      },
     });
     updateBoardDraggable(item.fen);
   };
@@ -448,7 +503,6 @@ export function useGameAnalysis() {
     }
 
     const currentFen = chess.fen();
-
     const lastMoveUci = clamped > 0 ? moveEvals.value[clamped - 1]?.uci : null;
     const lastMoveSquares =
       lastMoveUci && lastMoveUci.length >= 4
@@ -513,11 +567,9 @@ export function useGameAnalysis() {
   };
 
   // Chart configuration
-  const highlightLabels = ['brilliant', 'critical', 'inaccuracy', 'mistake', 'blunder'];
-
   const keyMoments = computed(() =>
     moveEvals.value
-      .filter((m: any) => highlightLabels.includes(m.label))
+      .filter((m: any) => HIGHLIGHT_LABELS.includes(m.label))
       .map((m: any) => {
         const moveNum = Math.ceil(m.ply / 2);
         const dots = m.ply % 2 === 1 ? '.' : '...';
@@ -527,14 +579,6 @@ export function useGameAnalysis() {
         };
       })
   );
-
-  const labelColorMap: Record<string, string> = {
-    brilliant: '#26c2a3',
-    critical: '#3772FF',
-    inaccuracy: '#F2B84B',
-    mistake: '#F97316',
-    blunder: '#F8333C',
-  };
 
   const chartMaxBound = computed(() => {
     if (!moveEvals.value.length) return 10;
@@ -561,7 +605,9 @@ export function useGameAnalysis() {
       datasets: [
         {
           data: moveEvals.value.map((m: any) => {
-            if (m.mate_in !== null) return m.mate_in >= 0 ? bound : -bound;
+            if (m.mate_in !== null) {
+              return m.mate_in > 0 || (m.mate_in === 0 && m.ply % 2 === 1) ? bound : -bound;
+            }
             return Math.max(-bound, Math.min(bound, (m.eval_cp ?? 0) / 100));
           }),
           borderColor: '#BEE5BF',
@@ -569,9 +615,13 @@ export function useGameAnalysis() {
           borderWidth: 2,
           fill: true,
           tension: 0.25,
-          pointRadius: moveEvals.value.map((m: any) => (highlightLabels.includes(m.label) ? 5 : 0)),
+          pointRadius: moveEvals.value.map((m: any) =>
+            HIGHLIGHT_LABELS.includes(m.label) ? 5 : 0
+          ),
           pointHoverRadius: 7,
-          pointBackgroundColor: moveEvals.value.map((m: any) => labelColorMap[m.label] || '#BEE5BF'),
+          pointBackgroundColor: moveEvals.value.map(
+            (m: any) => LABEL_COLOR_MAP[m.label] || '#BEE5BF'
+          ),
           pointBorderColor: '#111817',
           pointBorderWidth: 1.5,
         },
@@ -759,6 +809,7 @@ export function useGameAnalysis() {
     isExploreBranchHere,
     goToExploreStep,
     exitExploreMode,
+    classificationIcon,
     badgeSymbol,
     showInMoveList,
     countLabel,
