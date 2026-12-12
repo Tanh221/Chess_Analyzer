@@ -1,20 +1,25 @@
 <template>
   <div class="app-shell">
     <aside class="sidebar">
-          <router-link to="/" class="brand brand-link">
-      <div class="brand-icon">♞</div>
-      <span class="brand-name">Chess<span class="accent">Analyzer</span></span>
-    </router-link>
+      <router-link to="/" class="brand brand-link">
+        <div class="brand-icon">♞</div>
+        <span class="brand-name">Chess<span class="accent">Analyzer</span></span>
+      </router-link>
 
       <nav class="nav-menu">
         <router-link to="/analyses/latest" class="nav-item" active-class="active">
-          <span>📊</span> Analyze 
+          <img :src="analyzeIcon" alt="Analyze" class="nav-icon" />
+          <span>Analyze</span>
         </router-link>
+
         <RouterLink to="/board" class="nav-item" active-class="active">
-        <span>♟️</span> Analysis Board
-      </RouterLink>
+          <img :src="pawnIcon" alt="Analysis Board" class="nav-icon" />
+          <span>Analysis Board</span>
+        </RouterLink>
+
         <router-link to="/" class="nav-item" exact-active-class="active">
-          <span>🕒</span> Import / Game History
+          <span>🕒</span>
+          <span>Import / Game History</span>
         </router-link>
       </nav>
 
@@ -52,17 +57,20 @@ import { setAuthState } from '@/router';
 
 const router = useRouter();
 
+const analyzeIcon = new URL('../assets/analyze.png', import.meta.url).href;
+const pawnIcon = new URL('../assets/pawn.png', import.meta.url).href;
+
 const handleLogout = async () => {
   try {
-    // Gọi API hủy session phía Laravel (kiểm tra routes/api.php xem route là /api/auth/logout hay /api/logout)
     await api.post('/api/auth/logout');
   } catch (e) {
     console.error('Lỗi logout:', e);
   } finally {
-    setAuthState(false); // Reset biến isAuthenticated = false trong router
+    setAuthState(false);
     router.push({ name: 'login' });
   }
 };
+
 const props = defineProps<{
   user?: { name: string; email: string } | null;
 }>();
@@ -134,6 +142,15 @@ const userInitials = computed(() => {
   background: var(--primary-teal);
   color: #fff;
 }
+.nav-icon {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  max-width: 18px !important;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
 .sidebar-footer {
   border-top: 1px solid var(--border-color);
   padding-top: 12px;
@@ -178,22 +195,6 @@ const userInitials = computed(() => {
 }
 .logout-btn {
   background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 16px;
-  padding: 4px;
-}
-.logout-btn:hover {
-  color: var(--alert-red);
-}
-.main-content {
-  flex: 1;
-  padding: 20px 24px;
-  overflow-x: hidden;
-}
-.logout-btn {
-  background: transparent;
   border: 1px solid transparent;
   color: var(--text-secondary);
   width: 32px;
@@ -205,20 +206,22 @@ const userInitials = computed(() => {
   cursor: pointer;
   transition: all 0.15s ease;
 }
-
 .logout-btn:hover {
   background: rgba(248, 51, 60, 0.15);
   border-color: rgba(248, 51, 60, 0.4);
   color: #ff8a90;
 }
-
+.main-content {
+  flex: 1;
+  padding: 20px 24px;
+  overflow-x: hidden;
+}
 .brand-link {
   text-decoration: none;
   color: inherit;
   cursor: pointer;
   transition: opacity 0.15s ease;
 }
-
 .brand-link:hover {
   opacity: 0.85;
 }

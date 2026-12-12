@@ -4,7 +4,9 @@
       <div>
         <div class="breadcrumb">CHESSANALYZER / LIBRARY</div>
         <h1>Game History &amp; Import</h1>
-        <p class="subtitle">Input your username or import a PGN to analyze by stockfish 19 engine to find mistakes and improve your game.</p>
+        <p class="subtitle">
+          Input your username or import a PGN to analyze by stockfish 19 engine to find mistakes and improve your game.
+        </p>
       </div>
       <div class="stats-row">
         <div class="stat-box card">
@@ -20,10 +22,34 @@
 
     <!-- Thanh đồng bộ trực tiếp từ Chess.com / Lichess -->
     <div class="ext-import-bar">
-      <select v-model="extPlatform" class="ext-select">
-        <option value="chesscom">Chess.com</option>
-        <option value="lichess">Lichess</option>
-      </select>
+      <div ref="platformDropdownRef" class="platform-dropdown">
+        <button
+          type="button"
+          class="platform-trigger"
+          @click="isPlatformOpen = !isPlatformOpen"
+        >
+          <img
+            :src="activePlatformIcon"
+            :alt="activePlatformLabel"
+            class="platform-icon"
+          />
+          <span class="platform-caret">▾</span>
+        </button>
+
+        <div v-if="isPlatformOpen" class="platform-menu">
+          <button
+            v-for="opt in platformOptions"
+            :key="opt.value"
+            type="button"
+            class="platform-option"
+            :class="{ active: extPlatform === opt.value }"
+            @click="selectPlatform(opt.value)"
+          >
+            <img :src="getAssetUrl(opt.icon)" :alt="opt.label" class="platform-icon" />
+          </button>
+        </div>
+      </div>
+
       <input
         v-model="extUsername"
         type="text"
@@ -59,9 +85,12 @@
     <!-- CARD IMPORT PGN -->
     <section class="card import-card">
       <div class="card-header">
-        <div>
-          <h3>📄 Import PGN</h3>
-          <span class="muted">Add one or multiple games for engine analysis</span>
+        <div class="import-heading-group">
+          <h3 class="import-title">
+            <img :src="getAssetUrl('move_note.png')" alt="Import PGN" class="import-title-icon" />
+            <span>Import PGN</span>
+          </h3>
+          <span class="muted import-subtitle">Add one or multiple games for engine analysis</span>
         </div>
         <span class="tag">PGN FORMAT</span>
       </div>
@@ -233,8 +262,11 @@
 </template>
 
 <script setup lang="ts">
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import AppLayout from '@/components/AppLayout.vue';
 import { useDashboard } from '@/composables/useDashboard';
+
+type PlatformType = 'chesscom' | 'lichess';
 
 const {
   router,
@@ -270,6 +302,39 @@ const {
   deleteGame,
   handleLogout,
 } = useDashboard();
+
+const isPlatformOpen = ref(false);
+const platformDropdownRef = ref<HTMLElement | null>(null);
+
+const platformOptions: { value: PlatformType; label: string; icon: string }[] = [
+  { value: 'chesscom', label: 'Chess.com', icon: 'chess.com.png' },
+  { value: 'lichess', label: 'Lichess', icon: 'lichess.png' },
+];
+
+const getAssetUrl = (fileName: string) =>
+  new URL(`../assets/${fileName}`, import.meta.url).href;
+
+const activePlatformIcon = computed(() =>
+  getAssetUrl(extPlatform.value === 'lichess' ? 'lichess.png' : 'chess.com.png')
+);
+
+const activePlatformLabel = computed(() =>
+  extPlatform.value === 'lichess' ? 'Lichess' : 'Chess.com'
+);
+
+const selectPlatform = (value: PlatformType) => {
+  extPlatform.value = value;
+  isPlatformOpen.value = false;
+};
+
+const handleClickOutside = (event: MouseEvent) => {
+  if (platformDropdownRef.value && !platformDropdownRef.value.contains(event.target as Node)) {
+    isPlatformOpen.value = false;
+  }
+};
+
+onMounted(() => document.addEventListener('click', handleClickOutside));
+onUnmounted(() => document.removeEventListener('click', handleClickOutside));
 </script>
 
 <style scoped>
@@ -317,8 +382,34 @@ h1 {
 .card-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   margin-bottom: 16px;
+}
+.import-heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.import-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.import-title-icon {
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  max-width: 20px !important;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+.import-subtitle {
+  display: block;
+  line-height: 1.4;
 }
 .tag {
   font-size: 11px;
@@ -504,18 +595,84 @@ textarea:focus, .select-input:focus, .search-input:focus {
   display: flex;
   gap: 10px;
   margin-bottom: 14px;
+  align-items: stretch;
 }
-.ext-select,
+.platform-dropdown {
+  position: relative;
+  flex-shrink: 0;
+}
+.platform-trigger {
+  height: 100%;
+  min-height: 42px;
+  min-width: 150px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: #e2ece9;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.platform-trigger:hover {
+  border-color: var(--primary-teal);
+  background: rgba(255, 255, 255, 0.07);
+}
+.platform-icon {
+  width: 96px !important;
+  height: 28px !important;
+  min-width: 96px !important;
+  max-width: 96px !important;
+  object-fit: contain;
+  border-radius: 4px;
+  display: block;
+}
+.platform-caret {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.platform-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 100%;
+  min-width: 150px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.platform-option {
+  width: 100%;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.platform-option:hover,
+.platform-option.active {
+  background: var(--bg-surface-2);
+}
 .ext-input {
+  flex: 1;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 8px;
   color: #e2ece9;
   padding: 9px 12px;
   font-size: 13.5px;
-}
-.ext-input {
-  flex: 1;
 }
 .btn-ext-fetch {
   background: rgba(190, 229, 191, 0.15);

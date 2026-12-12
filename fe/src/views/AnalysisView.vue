@@ -135,7 +135,7 @@
         </div>
 
         <span v-if="analysis?.game?.opening_name" class="opening-badge">
-          📖
+          <img :src="classificationIcon('book')" alt="opening" class="opening-icon" />
           <strong v-if="analysis.game.opening_eco">{{ analysis.game.opening_eco }}:</strong>
           {{ analysis.game.opening_name }}
         </span>
@@ -841,7 +841,43 @@ const {
 .chart-container {
   height: 150px;
 }
+.opening-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 12px 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: rgba(194, 155, 112, 0.16);
+  border: 1px solid rgba(194, 155, 112, 0.4);
+  color: #e0c3a0;
+  max-width: fit-content;
+}
 
+.opening-badge img,
+.opening-icon {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  max-width: 16px !important;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.board-move-img {
+  width: 26px !important;
+  height: 26px !important;
+}
+
+.move-list-icon {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.quality-icon {
+  width: 18px !important;
+  height: 18px !important;
+}
 .explore-branch-container {
   grid-column: 1 / -1;
   width: 100%;
