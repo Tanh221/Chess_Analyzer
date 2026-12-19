@@ -38,6 +38,7 @@ const ASSET_FILE_MAP: Record<string, string> = {
   okay: 'okay.png',
   book: 'book.png',
   forced: 'forced.png',
+  tricky: 'tricky.png',
   inaccuracy: 'inaccuracy.png',
   mistake: 'mistake.png',
   blunder: 'blunder.png',
@@ -52,13 +53,22 @@ const BADGE_SYMBOL_MAP: Record<string, string> = {
   okay: '✓',
   book: '📖',
   forced: '→',
+  tricky: '!?',
   inaccuracy: '?!',
   mistake: '?',
   blunder: '??',
   missed_win: '✕',
 };
 
-const HIGHLIGHT_LABELS = ['brilliant', 'critical', 'inaccuracy', 'mistake', 'blunder', 'missed_win'];
+const HIGHLIGHT_LABELS = [
+  'brilliant',
+  'critical',
+  'tricky',
+  'inaccuracy',
+  'mistake',
+  'blunder',
+  'missed_win',
+];
 
 const LABEL_COLOR_MAP: Record<string, string> = {
   brilliant: '#26c2a3',
@@ -68,6 +78,7 @@ const LABEL_COLOR_MAP: Record<string, string> = {
   okay: '#95b878',
   book: '#c29b70',
   forced: '#76b852',
+  tricky: '#7c6cf0',
   inaccuracy: '#f2c335',
   mistake: '#f5923d',
   blunder: '#eb4436',
@@ -566,7 +577,6 @@ export function useGameAnalysis() {
     }
   };
 
-  // Chart configuration
   const keyMoments = computed(() =>
     moveEvals.value
       .filter((m: any) => HIGHLIGHT_LABELS.includes(m.label))

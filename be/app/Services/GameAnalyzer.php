@@ -198,11 +198,15 @@ class GameAnalyzer
             $isBookMove = ($ply <= min(30, $openingInfo['book_plies'])) && ($winDrop < 10.0);
 
             $secondBestLoss = $this->estimateSecondBestLoss($prevEval, $winBeforeMover, $winAfterMover, $uciMove, $bestMoveBefore);
+            $oppLegalMovesAfter = $move['isCheckmate'] ? 0 : $board->countLegalMoves();
+            $isRetreatMove = $this->isRetreatMove($move['from'], $move['to'], $isWhiteTurn, $san);
 
             $label = $this->classifyMove(
                 isBookMove: $isBookMove,
                 isForcedMove: $isForcedMove,
                 wasInCheck: $wasInCheck,
+                isRetreatMove: $isRetreatMove,
+                oppLegalMovesAfter: $oppLegalMovesAfter,
                 san: $san,
                 uciMove: $uciMove,
                 bestMoveBefore: $bestMoveBefore,
@@ -279,6 +283,8 @@ class GameAnalyzer
         bool $isBookMove,
         bool $isForcedMove,
         bool $wasInCheck,
+        bool $isRetreatMove,
+        int $oppLegalMovesAfter,
         string $san,
         string $uciMove,
         ?string $bestMoveBefore,
@@ -349,6 +355,22 @@ class GameAnalyzer
             return 'blunder';
         }
 
+        // Tricky: không phải best move, nằm trong nhóm good/okay/inaccuracy,
+        // tạo đe dọa/áp lực thực tế (không phải retreat hay recapture thuần)
+        if ($this->isTrickyMove(
+            isRetreatMove: $isRetreatMove,
+            isRecapture: $isRecapture,
+            oppLegalMovesAfter: $oppLegalMovesAfter,
+            san: $san,
+            winBeforeMover: $winBeforeMover,
+            winAfterMover: $winAfterMover,
+            winDrop: $winDrop,
+            opponentCanCaptureDest: $opponentCanCaptureDest,
+            oppSeeGain: $oppSeeGain
+        )) {
+            return 'tricky';
+        }
+
         // 9. Mistake
         if ($winDrop >= 10.0) {
             return 'mistake';
@@ -359,13 +381,64 @@ class GameAnalyzer
             return 'inaccuracy';
         }
 
-        // 4. Good (< 5.0 winDrop, không phải best/okay)
+        // 4. Okay
         if ($winDrop >= 2.0) {
             return 'okay';
         }
 
-        // 5. Okay (< 2.0 winDrop)
+        // 5. Good
         return 'good';
+    }
+
+    private function isTrickyMove(
+        bool $isRetreatMove,
+        bool $isRecapture,
+        int $oppLegalMovesAfter,
+        string $san,
+        float $winBeforeMover,
+        float $winAfterMover,
+        float $winDrop,
+        bool $opponentCanCaptureDest,
+        int $oppSeeGain
+    ): bool {
+        if ($isRetreatMove || $isRecapture) {
+            return false;
+        }
+
+        // Nằm trong vùng good / okay / inaccuracy (chưa tới mức mistake/blunder)
+        if ($winDrop < 1.5 || $winDrop >= 12.0) {
+            return false;
+        }
+
+        // Phải giữ thế trận không quá tệ
+        if ($winAfterMover < 35.0 || $winBeforeMover < 30.0) {
+            return false;
+        }
+
+        $createsThreat = str_contains($san, '+')
+            || str_contains($san, 'x')
+            || ($opponentCanCaptureDest && $oppSeeGain >= 100);
+
+        $constrainsOpponent = $oppLegalMovesAfter > 0 && $oppLegalMovesAfter <= 4;
+
+        return $createsThreat || $constrainsOpponent;
+    }
+
+    private function isRetreatMove(string $from, string $to, bool $isWhiteTurn, string $san): bool
+    {
+        if (str_contains($san, '+') || str_contains($san, '#')) {
+            return false;
+        }
+        $fromCoord = $this->squareToCoord($from);
+        $toCoord = $this->squareToCoord($to);
+        if (!$fromCoord || !$toCoord) {
+            return false;
+        }
+        [$fromRow] = $fromCoord;
+        [$toRow] = $toCoord;
+
+        // Trong hệ tọa độ grid: row 0 là hàng 8 (trên cùng), row 7 là hàng 1 (dưới cùng)
+        return $isWhiteTurn ? ($toRow > $fromRow) : ($toRow < $fromRow);
     }
 
     private function estimateSecondBestLoss(

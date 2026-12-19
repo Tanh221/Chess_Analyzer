@@ -128,6 +128,7 @@
         <div class="legend-strip">
           <span>MOVES</span>
           <div class="legend-dots">
+            <span style="color: #7c6cf0">● TRICKY</span>
             <span style="color: var(--warning-yellow)">● INACCURACY</span>
             <span style="color: var(--warning-orange)">● MISTAKE</span>
             <span style="color: var(--alert-red)">● BLUNDER</span>
@@ -229,7 +230,7 @@
           </div>
         </div>
 
-        <!-- Move Quality Summary (11 loại nước đi) -->
+        <!-- Move Quality Summary (12 loại nước đi) -->
         <div class="card panel-box">
           <div class="panel-title-row">
             <span class="panel-title">MOVE QUALITY</span>
@@ -284,6 +285,13 @@
               Forced Move
             </span>
             <strong>{{ countLabel('w', 'forced') }} &nbsp; {{ countLabel('b', 'forced') }}</strong>
+          </div>
+          <div class="quality-row">
+            <span class="quality-label">
+              <img :src="classificationIcon('tricky')" alt="tricky" class="quality-icon" />
+              Tricky Move
+            </span>
+            <strong>{{ countLabel('w', 'tricky') }} &nbsp; {{ countLabel('b', 'tricky') }}</strong>
           </div>
           <div class="quality-row">
             <span class="quality-label">
@@ -354,6 +362,7 @@
         <div class="legend-dots">
           <span style="color: #26c2a3">● Brilliant</span>
           <span style="color: #6d9ac4">● Critical</span>
+          <span style="color: #7c6cf0">● Tricky</span>
           <span style="color: #f2c335">● Inaccuracy</span>
           <span style="color: #f5923d">● Mistake</span>
           <span style="color: #eb4436">● Blunder</span>
@@ -841,6 +850,7 @@ const {
 .chart-container {
   height: 150px;
 }
+
 .opening-badge {
   display: inline-flex;
   align-items: center;
@@ -864,6 +874,7 @@ const {
   object-fit: contain;
   flex-shrink: 0;
 }
+
 .board-move-img {
   width: 26px !important;
   height: 26px !important;
@@ -878,6 +889,7 @@ const {
   width: 18px !important;
   height: 18px !important;
 }
+
 .explore-branch-container {
   grid-column: 1 / -1;
   width: 100%;

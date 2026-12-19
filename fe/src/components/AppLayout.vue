@@ -2,7 +2,9 @@
   <div class="app-shell">
     <aside class="sidebar">
       <router-link to="/" class="brand brand-link">
-        <div class="brand-icon">♞</div>
+        <div class="brand-icon">
+          <img :src="chessIcon" alt="ChessAnalyzer" class="brand-logo" />
+        </div>
         <span class="brand-name">Chess<span class="accent">Analyzer</span></span>
       </router-link>
 
@@ -57,6 +59,7 @@ import { setAuthState } from '@/router';
 
 const router = useRouter();
 
+const chessIcon = new URL('../assets/chess.png', import.meta.url).href;
 const analyzeIcon = new URL('../assets/analyze.png', import.meta.url).href;
 const pawnIcon = new URL('../assets/pawn.png', import.meta.url).href;
 
@@ -110,7 +113,16 @@ const userInitials = computed(() => {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  font-size: 18px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.brand-logo {
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  max-width: 20px !important;
+  object-fit: contain;
+  display: block;
 }
 .brand-name {
   font-weight: 700;
