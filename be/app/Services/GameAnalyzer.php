@@ -133,6 +133,7 @@ class GameAnalyzer
         $uciHistory = [];
         $winPercentsAfter = [];
         $moveRecords = [];
+        $multiPvRestored = true;
 
         foreach ($sanMoves as $index => $san) {
             $ply = $index + 1;
@@ -146,7 +147,9 @@ class GameAnalyzer
             $destSq = $this->extractDestSquare($san);
             $capturedValue = $this->getPieceValueAtSquare($fenBefore, $destSq, $oppColor, $san);
             $moverPieceValue = $this->getMoverPieceValue($fenBefore, $san, $isWhiteTurn);
-            $isRecapture = str_contains($san, 'x') && $capturedValue > 0 && $this->isRecaptureOnSquare($fenBefore, $destSq, $isWhiteTurn);
+            $isRecapture = str_contains($san, 'x')
+                && $capturedValue > 0
+                && $this->isRecaptureOnSquare($fenBefore, $destSq, $isWhiteTurn);
 
             $move = $board->move($san);
             if ($move === null) {
@@ -197,16 +200,39 @@ class GameAnalyzer
             $netSacrifice = $oppSeeGain - $capturedValue;
             $isBookMove = ($ply <= min(30, $openingInfo['book_plies'])) && ($winDrop < 10.0);
 
-            $secondBestLoss = $this->estimateSecondBestLoss($prevEval, $winBeforeMover, $winAfterMover, $uciMove, $bestMoveBefore);
-            $oppLegalMovesAfter = $move['isCheckmate'] ? 0 : $board->countLegalMoves();
+            $secondBestLoss = $this->estimateSecondBestLoss(
+                $prevEval,
+                $winBeforeMover,
+                $winAfterMover,
+                $uciMove,
+                $bestMoveBefore
+            );
             $isRetreatMove = $this->isRetreatMove($move['from'], $move['to'], $isWhiteTurn, $san);
+
+            // Chỉ gọi MultiPV=4 cho các nước ứng viên tricky để tránh làm chậm toàn bộ ván
+            $goodOppReplies = 0;
+            $canCheckTricky = !$isBookMove
+                && !$isForcedMove
+                && !$move['isCheckmate']
+                && !$isRetreatMove
+                && !$isRecapture
+                && $winDrop >= 1.5
+                && $winDrop < 12.0
+                && $winAfterMover >= 35.0
+                && $winBeforeMover >= 30.0;
+
+            if ($canCheckTricky && method_exists($engine, 'evaluateMovesMultiPv')) {
+                $oppPvLines = $engine->evaluateMovesMultiPv($uciHistory, $analysis->node_limit, 4);
+                $goodOppReplies = $this->countGoodOpponentReplies($oppPvLines);
+                $multiPvRestored = false;
+            }
 
             $label = $this->classifyMove(
                 isBookMove: $isBookMove,
                 isForcedMove: $isForcedMove,
                 wasInCheck: $wasInCheck,
                 isRetreatMove: $isRetreatMove,
-                oppLegalMovesAfter: $oppLegalMovesAfter,
+                goodOppReplies: $goodOppReplies,
                 san: $san,
                 uciMove: $uciMove,
                 bestMoveBefore: $bestMoveBefore,
@@ -248,6 +274,9 @@ class GameAnalyzer
             $analysis->update(['progress' => $progress]);
         }
 
+        if (!$multiPvRestored && method_exists($engine, 'setMultiPv')) {
+            $engine->setMultiPv(1);
+        }
         $engine->close();
 
         $whiteAcc = $this->calculateSideAccuracy($moveRecords, $winPercentsAfter, true);
@@ -284,7 +313,7 @@ class GameAnalyzer
         bool $isForcedMove,
         bool $wasInCheck,
         bool $isRetreatMove,
-        int $oppLegalMovesAfter,
+        int $goodOppReplies,
         string $san,
         string $uciMove,
         ?string $bestMoveBefore,
@@ -356,11 +385,11 @@ class GameAnalyzer
         }
 
         // Tricky: không phải best move, nằm trong nhóm good/okay/inaccuracy,
-        // tạo đe dọa/áp lực thực tế (không phải retreat hay recapture thuần)
+        // tạo đe dọa và ép đối thủ chỉ còn 1-2 nước giữ được lợi thế/thế trận
         if ($this->isTrickyMove(
             isRetreatMove: $isRetreatMove,
             isRecapture: $isRecapture,
-            oppLegalMovesAfter: $oppLegalMovesAfter,
+            goodOppReplies: $goodOppReplies,
             san: $san,
             winBeforeMover: $winBeforeMover,
             winAfterMover: $winAfterMover,
@@ -393,7 +422,7 @@ class GameAnalyzer
     private function isTrickyMove(
         bool $isRetreatMove,
         bool $isRecapture,
-        int $oppLegalMovesAfter,
+        int $goodOppReplies,
         string $san,
         float $winBeforeMover,
         float $winAfterMover,
@@ -405,12 +434,10 @@ class GameAnalyzer
             return false;
         }
 
-        // Nằm trong vùng good / okay / inaccuracy (chưa tới mức mistake/blunder)
         if ($winDrop < 1.5 || $winDrop >= 12.0) {
             return false;
         }
 
-        // Phải giữ thế trận không quá tệ
         if ($winAfterMover < 35.0 || $winBeforeMover < 30.0) {
             return false;
         }
@@ -419,9 +446,41 @@ class GameAnalyzer
             || str_contains($san, 'x')
             || ($opponentCanCaptureDest && $oppSeeGain >= 100);
 
-        $constrainsOpponent = $oppLegalMovesAfter > 0 && $oppLegalMovesAfter <= 4;
+        $narrowAdvantageReplies = ($goodOppReplies === 1 || $goodOppReplies === 2);
 
-        return $createsThreat || $constrainsOpponent;
+        return $createsThreat && $narrowAdvantageReplies;
+    }
+
+    private function countGoodOpponentReplies(array $pvLines, float $toleranceWin = 5.0): int
+    {
+        if (empty($pvLines)) {
+            return 0;
+        }
+
+        $oppWins = [];
+        foreach ($pvLines as $line) {
+            $cp = $line['cp'] ?? null;
+            $mate = $line['mate'] ?? null;
+            if ($cp === null && $mate === null) {
+                continue;
+            }
+            // Điểm MultiPV từ Stockfish tính theo lượt hiện tại (chính là lượt của đối thủ)
+            $oppWins[] = $this->evalToWhiteWinPercent($cp, $mate);
+        }
+
+        if (empty($oppWins)) {
+            return 0;
+        }
+
+        $bestOppWin = max($oppWins);
+        $count = 0;
+        foreach ($oppWins as $w) {
+            if ($w >= $bestOppWin - $toleranceWin) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     private function isRetreatMove(string $from, string $to, bool $isWhiteTurn, string $san): bool
@@ -437,7 +496,6 @@ class GameAnalyzer
         [$fromRow] = $fromCoord;
         [$toRow] = $toCoord;
 
-        // Trong hệ tọa độ grid: row 0 là hàng 8 (trên cùng), row 7 là hàng 1 (dưới cùng)
         return $isWhiteTurn ? ($toRow > $fromRow) : ($toRow < $fromRow);
     }
 
