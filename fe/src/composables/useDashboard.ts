@@ -8,6 +8,7 @@ export function useDashboard() {
   const router = useRouter();
   const user = ref<any>(null);
   const games = ref<any[]>([]);
+  const loadingDashboard = ref(true);
   const rawPgn = ref('');
   const selectedGameIndex = ref(0);
   const isDragging = ref(false);
@@ -220,18 +221,26 @@ export function useDashboard() {
   };
 
   onMounted(async () => {
+    loadingDashboard.value = true;
     try {
-      const meRes = await api.get('/api/auth/me');
-      user.value = meRes.data.user;
-    } catch (e) {
-      console.error('Lỗi lấy thông tin user:', e);
-    }
+      const [meRes, gamesRes] = await Promise.allSettled([
+        api.get('/api/auth/me'),
+        api.get('/api/games'),
+      ]);
 
-    try {
-      const gamesRes = await api.get('/api/games');
-      games.value = gamesRes.data.data || [];
-    } catch (e) {
-      console.error('Lỗi lấy danh sách ván cờ:', e);
+      if (meRes.status === 'fulfilled') {
+        user.value = meRes.value.data.user;
+      } else {
+        console.error('Lỗi lấy thông tin user:', meRes.reason);
+      }
+
+      if (gamesRes.status === 'fulfilled') {
+        games.value = gamesRes.value.data.data || [];
+      } else {
+        console.error('Lỗi lấy danh sách ván cờ:', gamesRes.reason);
+      }
+    } finally {
+      loadingDashboard.value = false;
     }
   });
 
@@ -239,6 +248,7 @@ export function useDashboard() {
     router,
     user,
     games,
+    loadingDashboard,
     rawPgn,
     selectedGameIndex,
     isDragging,

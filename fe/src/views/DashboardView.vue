@@ -1,5 +1,11 @@
 <template>
   <AppLayout :user="user" @logout="handleLogout">
+    <LoadingOverlay
+      :visible="loadingDashboard"
+      text="Loading dashboard"
+      subtext="Syncing profile and saved games..."
+    />
+
     <div class="page-header">
       <div>
         <div class="breadcrumb">CHESSANALYZER / LIBRARY</div>
@@ -264,6 +270,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import AppLayout from '@/components/AppLayout.vue';
+import LoadingOverlay from '@/components/LoadingOverlay.vue';
 import { useDashboard } from '@/composables/useDashboard';
 
 type PlatformType = 'chesscom' | 'lichess';
@@ -272,6 +279,7 @@ const {
   router,
   user,
   games,
+  loadingDashboard,
   rawPgn,
   selectedGameIndex,
   isDragging,
