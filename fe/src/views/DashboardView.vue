@@ -69,7 +69,7 @@
         :disabled="fetchingExt || !extUsername.trim()"
         @click="fetchExternalGames"
       >
-        {{ fetchingExt ? 'Đang tải...' : 'Fetch Recent Games' }}
+        {{ fetchingExt ? 'Loading...' : 'Fetch Recent Games' }}
       </button>
     </div>
 
